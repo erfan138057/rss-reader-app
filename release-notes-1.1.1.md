@@ -22,7 +22,7 @@ Existing profiles are migrated automatically from schema v3 to v4. A rolling SQL
 
 ## Downloads
 
-- Windows: `RSS-Reader-Pro-v1.1.1-windows-x64.exe`
+- Windows: `RSS-Reader-Pro-v1.1.1.exe`
 - Linux: `RSS-Reader-Pro-v1.1.1-linux-x86_64.tar.gz`
 
 See the GitHub release assets for the latest portable builds.
