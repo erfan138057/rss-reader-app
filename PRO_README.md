@@ -13,8 +13,9 @@ A comprehensive Python desktop application for managing RSS feeds with privacy, 
 - 🎬 **Video support** - Native Qt playback for direct media; YouTube, Vimeo and Redgifs open in your system player or browser
 - 🎨 **Signal Midnight UI** - Story cards, timeline mode and a reading-pulse panel
 - 🩺 **Feed health** - Per-feed status, error details and one-click retry
+- 🔔 **Update check** - In-app banner when a newer GitHub release is published; can be disabled in Settings
 - ⚡ **Smart caching** - In-memory feed cache plus a bounded 64 MB image cache
-- 🛡️ **Privacy first** - No data sent to external servers, local SQLite storage
+- 🛡️ **Privacy first** - Local SQLite storage, no telemetry, and no identifiers in the optional update check
 - 🔍 **Content detection** - Automatic detection of videos and images in feeds
 - 📖 **Reader Mode** - Clean article text extracted from the source page
 - ⇄ **OPML & exports** - Import/export feeds and export bookmarks as HTML or PDF
@@ -45,7 +46,7 @@ https://github.com/erfan138057/rss-reader-app/releases/latest
 ## 🎯 Use Cases
 
 - **Iranian Users**: Bypass internet filters with DNS-over-HTTPS
-- **Privacy Enthusiasts**: Complete local operation, no external servers
+- **Privacy Enthusiasts**: Local data storage, no telemetry or analytics
 - **Video Consumers**: Direct video playback plus one-click access to hosted providers
 - **Python Developers**: Clean, modular code for learning and contribution
 - **RSS Power Users**: Advanced feed management with modern features
@@ -66,7 +67,7 @@ https://github.com/erfan138057/rss-reader-app/releases/latest
 ### Privacy Features
 - All data stored locally in SQLite
 - DNS-over-HTTPS encrypts DNS queries
-- No telemetry or external data collection
+- No telemetry or analytics; the only request besides your feeds is the optional GitHub release check
 
 ## 🧪 Running the Tests
 

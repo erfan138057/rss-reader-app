@@ -6,6 +6,7 @@ import httpx
 import feedparser
 import ipaddress
 import os
+import re
 import socket
 import sqlite3
 import time
@@ -1020,6 +1021,65 @@ def clear_cache():
     """Clear the feed cache."""
     _feed_cache.clear()
     LOG.info("Feed cache cleared")
+
+# ---------------------------------------------------------------------------
+# Release / update check
+# ---------------------------------------------------------------------------
+GITHUB_REPO = "erfan138057/rss-reader-app"
+LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases"
+
+_VERSION_RE = re.compile(r"^\s*[vV]?(\d+(?:\.\d+)*)")
+
+
+def parse_version(value) -> tuple:
+    """Return the numeric parts of a version string, ignoring any suffix."""
+    match = _VERSION_RE.match(str(value or ""))
+    if not match:
+        return ()
+    return tuple(int(part) for part in match.group(1).split("."))
+
+
+def is_newer_version(candidate, current) -> bool:
+    """True when ``candidate`` is a higher release than ``current``."""
+    candidate_parts = parse_version(candidate)
+    current_parts = parse_version(current)
+    if not candidate_parts or not current_parts:
+        return False
+    width = max(len(candidate_parts), len(current_parts))
+    return (candidate_parts + (0,) * (width - len(candidate_parts))
+            > current_parts + (0,) * (width - len(current_parts)))
+
+
+def fetch_latest_release(timeout=8):
+    """Return the latest published GitHub release, or ``None`` when offline.
+
+    Only the public releases endpoint is contacted. No profile data, feed list
+    or user identifier is sent; the request is identical for every user.
+    """
+    try:
+        response = httpx.get(
+            LATEST_RELEASE_API, timeout=timeout, follow_redirects=True,
+            headers={"Accept": "application/vnd.github+json",
+                     "User-Agent": f"RSSReaderPro/{APP_VERSION}"})
+        if response.status_code != 200:
+            LOG.debug(f"Update check unavailable: HTTP {response.status_code}")
+            return None
+        payload = response.json()
+    except Exception as exc:
+        LOG.debug(f"Update check failed: {exc}")
+        return None
+    tag = str(payload.get("tag_name") or "").strip()
+    if not parse_version(tag):
+        LOG.debug(f"Update check ignored unexpected tag: {tag!r}")
+        return None
+    return {
+        "version": tag.lstrip("vV"),
+        "tag": tag,
+        "name": payload.get("name") or tag,
+        "url": payload.get("html_url") or RELEASES_PAGE,
+        "published": payload.get("published_at") or "",
+    }
 
 # ---------------------------------------------------------------------------
 # Dependency checks

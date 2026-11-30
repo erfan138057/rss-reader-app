@@ -68,6 +68,7 @@ QWidget {{ color: {C['text']}; font-family: 'Segoe UI', Arial; }}
 QFrame#sidebar {{ background: {C['sidebar']}; border-right: 1px solid {C['line']}; }}
 QFrame#insight {{ background: {C['surface']}; border: 1px solid {C['line']}; border-radius: 10px; }}
 QFrame#topBar {{ background: {C['canvas']}; border-bottom: 1px solid {C['line']}; }}
+QFrame#updateBanner {{ background: {C['surface2']}; border: 1px solid {C['teal_dark']}; border-radius: 9px; }}
 QFrame#searchBar {{ background: {C['surface']}; border: 1px solid {C['line']}; border-radius: 10px; }}
 QLineEdit {{ background: transparent; border: 0; color: {C['text']}; padding: 8px; selection-background-color: {C['teal_dark']}; }}
 QLineEdit#dateEdit, QTextEdit {{ background: {C['surface2']}; border: 1px solid {C['line']}; border-radius: 7px; padding: 7px; }}
@@ -557,7 +558,7 @@ class SettingsDialog(QDialog):
     def __init__(self, settings: dict, parent=None):
         super().__init__(parent)
         self.setWindowTitle(t("settings_title"))
-        self.resize(440, 390)
+        self.resize(440, 430)
         self.settings = dict(settings)
         form = QFormLayout(self)
         self.language = QComboBox(); self.language.addItems(["English", "فارسی"])
@@ -570,6 +571,7 @@ class SettingsDialog(QDialog):
         _select_combo_value(self.font_size, settings.get("font_size", 9))
         self.images = QCheckBox(t("img_load_label")); self.images.setChecked(settings.get("load_images", True))
         self.notifications = QCheckBox(t("notifications_label")); self.notifications.setChecked(settings.get("notifications", True))
+        self.updates = QCheckBox(t("check_updates")); self.updates.setChecked(settings.get("check_updates", True))
         self.internal_video = QCheckBox(t("video_internal")); self.internal_video.setChecked(settings.get("video_playback_mode", "in_app") == "in_app")
         self.player = QLineEdit(settings.get("external_player_path", "")); self.player.setPlaceholderText("Optional custom media-player path")
         self.interval = QComboBox(); self.interval.addItems(["0", "60", "300", "900", "1800"])
@@ -578,7 +580,7 @@ class SettingsDialog(QDialog):
         _select_combo_value(self.scroll_speed, settings.get("auto_scroll_speed", 2))
         form.addRow(t("lang_label"), self.language); form.addRow(t("theme_label"), self.theme); form.addRow(t("font_size_label"), self.font_size)
         form.addRow(t("interval_label"), self.interval); form.addRow(t("auto_scroll_speed"), self.scroll_speed)
-        form.addRow(self.images); form.addRow(self.notifications); form.addRow(self.internal_video); form.addRow(t("video_player_path"), self.player)
+        form.addRow(self.images); form.addRow(self.notifications); form.addRow(self.updates); form.addRow(self.internal_video); form.addRow(t("video_player_path"), self.player)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject)
         form.addRow(buttons)
@@ -589,6 +591,7 @@ class SettingsDialog(QDialog):
                     "font_size": int(self.font_size.currentText()), "check_interval": int(self.interval.currentText()),
                     "auto_scroll_speed": int(self.scroll_speed.currentText()), "load_images": self.images.isChecked(),
                     "notifications": self.notifications.isChecked(),
+                    "check_updates": self.updates.isChecked(),
                     "video_playback_mode": "in_app" if self.internal_video.isChecked() else "system",
                     "external_player_path": self.player.text().strip()})
         return out
@@ -618,6 +621,10 @@ class MainWindow(QMainWindow):
         self.sort = self.settings.get("sort", "newest")
         self.show_read = self.settings.get("show_read", True)
         self.auto_scroll = self.settings.get("auto_scroll", False)
+        self.latest_release: dict | None = None
+        self._update_check_running = False
+        self.update_signals = ResultSignals(self)
+        self.update_signals.done.connect(self.on_update_result)
         self.setWindowTitle(f"RSS Reader Pro {APP_VERSION}")
         self.setMinimumSize(1240, 760)
         self.resize(1520, 920)
@@ -635,6 +642,15 @@ class MainWindow(QMainWindow):
         self.refresh_timer = QTimer(self)
         self.refresh_timer.timeout.connect(self.fetch_all_async)
         self.configure_refresh_timer()
+        # Automatic update checks run shortly after launch and then at most
+        # every six hours; the interval is guarded in check_for_updates().
+        self.update_timer = QTimer(self)
+        self.update_timer.timeout.connect(self.check_for_updates)
+        self.update_timer.start(6 * 60 * 60 * 1000)
+        self.first_update_timer = QTimer(self)
+        self.first_update_timer.setSingleShot(True)
+        self.first_update_timer.timeout.connect(self.check_for_updates)
+        self.first_update_timer.start(6000)
 
     def build_ui(self):
         root = QWidget(); root.setObjectName("root")
@@ -643,6 +659,7 @@ class MainWindow(QMainWindow):
         self.sidebar = self.make_sidebar()
         layout.addWidget(self.sidebar)
         self.main = QWidget(); main_layout = QVBoxLayout(self.main); main_layout.setContentsMargins(22, 18, 22, 10); main_layout.setSpacing(12)
+        main_layout.addWidget(self.make_update_banner())
         main_layout.addWidget(self.make_header())
         main_layout.addWidget(self.make_search())
         main_layout.addWidget(self.make_toolbar())
@@ -683,6 +700,17 @@ class MainWindow(QMainWindow):
         nl = QVBoxLayout(net); nl.setContentsMargins(10, 8, 10, 8); nl.addWidget(label(f"DNS · {config.ACTIVE_DOH['name']}", 8, C["muted"])); self.side_network = label("● Checking…", 8, C["success"]); nl.addWidget(self.side_network)
         layout.addWidget(net)
         return panel
+
+    def make_update_banner(self):
+        """Non-blocking in-app notice for a newly published release."""
+        bar = QFrame(); bar.setObjectName("updateBanner"); bar.hide()
+        row = QHBoxLayout(bar); row.setContentsMargins(14, 8, 10, 8); row.setSpacing(10)
+        self.update_text = label("", 10, C["text"], True)
+        row.addWidget(self.update_text); row.addStretch(1)
+        open_btn = button(t("view_release"), "primary"); open_btn.clicked.connect(self.open_update_release); row.addWidget(open_btn)
+        dismiss = button("✕", "darkButton"); dismiss.setFixedWidth(34); dismiss.setToolTip("Dismiss"); dismiss.clicked.connect(self.dismiss_update); row.addWidget(dismiss)
+        self.update_banner = bar
+        return bar
 
     def make_header(self):
         header = QFrame(); header.setObjectName("topBar"); layout = QHBoxLayout(header); layout.setContentsMargins(0, 0, 0, 10)
@@ -914,7 +942,7 @@ class MainWindow(QMainWindow):
 
     def more_tools(self):
         menu = QMenu(self)
-        actions = [("Import OPML", self.import_opml), ("Export OPML", self.export_opml), ("Export bookmarks", self.export_bookmarks), ("DNS Scanner", self.open_dns), ("Diagnostics", self.open_diagnostics), ("App log", self.open_log)]
+        actions = [("Import OPML", self.import_opml), ("Export OPML", self.export_opml), ("Export bookmarks", self.export_bookmarks), ("DNS Scanner", self.open_dns), ("Diagnostics", self.open_diagnostics), ("App log", self.open_log), (t("check_updates_action"), lambda: self.check_for_updates(manual=True))]
         for name, fn in actions: menu.addAction(name, fn)
         menu.exec(self.cursor().pos())
 
@@ -999,6 +1027,92 @@ class MainWindow(QMainWindow):
         # the user was in the middle of typing.
         self.search.setText(query)
         self.refresh_all()
+        # The banner belongs to the rebuilt layout, so restore it when an
+        # update was already found and the user has not dismissed it.
+        if self.latest_release and core.is_newer_version(
+                self.latest_release.get("version", ""), APP_VERSION):
+            if self.settings.get("dismissed_update") != self.latest_release.get("version"):
+                self.show_update_banner(self.latest_release)
+
+    def check_for_updates(self, manual=False):
+        """Ask GitHub for the latest release without blocking the UI."""
+        if self._closing.is_set() or self._update_check_running:
+            return
+        if not manual:
+            if not self.settings.get("check_updates", True):
+                return
+            last = int(self.settings.get("last_update_check") or 0)
+            # Automatic checks are throttled so long sessions do not hammer
+            # the public API (and unauthenticated rate limits stay unused).
+            if time.time() - last < 6 * 3600:
+                return
+        self._update_check_running = True
+        if manual:
+            self.set_status(t("checking_updates"))
+        signals = self.update_signals
+
+        def worker():
+            try:
+                signals.done.emit({"release": core.fetch_latest_release(), "manual": manual})
+            except RuntimeError:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_update_result(self, payload):
+        if self._closing.is_set():
+            return
+        payload = payload or {}
+        release = payload.get("release")
+        manual = bool(payload.get("manual"))
+        self._update_check_running = False
+        self.settings["last_update_check"] = int(time.time())
+        config.save_settings(self.settings)
+        if release is None:
+            if manual:
+                self.set_status(t("update_check_failed"))
+                QMessageBox.information(self, t("check_updates_action"), t("update_check_failed"))
+            return
+        self.latest_release = release
+        version = release.get("version", "")
+        if core.is_newer_version(version, APP_VERSION):
+            if manual:
+                # An explicit check should always reveal the banner, even if
+                # the same release was dismissed earlier.
+                self.settings["dismissed_update"] = ""
+                config.save_settings(self.settings)
+            if manual or self.settings.get("dismissed_update") != version:
+                self.show_update_banner(release)
+            if manual:
+                QMessageBox.information(self, t("update_available_title"),
+                                        t("update_available", version=version, current=APP_VERSION))
+            else:
+                self.set_status(t("update_available", version=version, current=APP_VERSION))
+        else:
+            self.hide_update_banner()
+            if manual:
+                QMessageBox.information(self, t("check_updates_action"),
+                                        t("up_to_date", version=APP_VERSION))
+
+    def show_update_banner(self, release):
+        version = release.get("version", "")
+        self.update_text.setText(t("update_available", version=version, current=APP_VERSION))
+        self.update_text.setToolTip(release.get("name") or "")
+        self.update_banner.show()
+
+    def hide_update_banner(self):
+        if hasattr(self, "update_banner"):
+            self.update_banner.hide()
+
+    def dismiss_update(self):
+        version = (self.latest_release or {}).get("version", "")
+        if version:
+            self.settings["dismissed_update"] = version
+            config.save_settings(self.settings)
+        self.hide_update_banner()
+
+    def open_update_release(self):
+        webbrowser.open((self.latest_release or {}).get("url") or core.RELEASES_PAGE)
 
     def open_settings(self):
         dlg = SettingsDialog(self.settings, self)
@@ -1165,6 +1279,10 @@ class MainWindow(QMainWindow):
             self.scroll_timer.stop()
         if hasattr(self, "refresh_timer"):
             self.refresh_timer.stop()
+        if hasattr(self, "update_timer"):
+            self.update_timer.stop()
+        if hasattr(self, "first_update_timer"):
+            self.first_update_timer.stop()
         self.monitor.stop()
         event.accept()
 

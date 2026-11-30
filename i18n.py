@@ -124,6 +124,14 @@ STRINGS = {
         "auto_scroll_speed": "Auto-scroll speed",
         "copy_link":         "Copy link",
         "open_link":         "Open in browser",
+        "check_updates":     "Check for updates automatically",
+        "check_updates_action": "Check for updates",
+        "view_release":      "View release",
+        "update_available":  "Version {version} is available — you are on {current}.",
+        "update_available_title": "Update available",
+        "up_to_date":        "You are running the latest version ({version}).",
+        "update_check_failed": "Could not reach GitHub to check for updates. Try again later.",
+        "checking_updates":  "Checking for updates…",
     },
     "fa": {
         "app_title":        "RSS خوان",
@@ -234,6 +242,14 @@ STRINGS = {
         "auto_scroll_speed": "سرعت پیمایش خودکار",
         "copy_link":         "کپی پیوند",
         "open_link":         "بازکردن در مرورگر",
+        "check_updates":     "بررسی خودکار به‌روزرسانی",
+        "check_updates_action": "بررسی به‌روزرسانی",
+        "view_release":      "مشاهدهٔ نسخه",
+        "update_available":  "نسخهٔ {version} موجود است — نسخهٔ شما {current} است.",
+        "update_available_title": "به‌روزرسانی موجود است",
+        "up_to_date":        "شما آخرین نسخه ({version}) را اجرا می‌کنید.",
+        "update_check_failed": "ارتباط با GitHub برقرار نشد. بعداً دوباره تلاش کنید.",
+        "checking_updates":  "در حال بررسی به‌روزرسانی…",
     }
 }
 

@@ -214,6 +214,67 @@ class QtInteractionTests(unittest.TestCase):
             dialog.close()
             detail.close()
 
+    def test_update_banner_appears_for_a_newer_release(self):
+        self.window.on_update_result({"release": {
+            "version": "9.9.9", "tag": "v9.9.9",
+            "name": "RSS Reader Pro v9.9.9",
+            "url": "https://example.test/releases/v9.9.9",
+            "published": "2026-12-01T10:00:00Z"}, "manual": False})
+        self.assertFalse(self.window.update_banner.isHidden())
+        self.assertIn("9.9.9", self.window.update_text.text())
+
+    def test_update_banner_is_hidden_when_running_the_latest_release(self):
+        self.window.show_update_banner({"version": "9.9.9", "name": "Old notice", "url": ""})
+        self.assertFalse(self.window.update_banner.isHidden())
+        self.window.on_update_result({"release": {
+            "version": qt_gui.APP_VERSION, "tag": "v" + qt_gui.APP_VERSION,
+            "name": "Current", "url": ""}, "manual": False})
+        self.assertTrue(self.window.update_banner.isHidden())
+
+    def test_dismissed_release_does_not_show_the_banner_again(self):
+        self.window.settings["dismissed_update"] = "9.9.9"
+        self.window.on_update_result({"release": {
+            "version": "9.9.9", "tag": "v9.9.9", "name": "RSS Reader Pro v9.9.9",
+            "url": "https://example.test/releases/v9.9.9"}, "manual": False})
+        self.assertTrue(self.window.update_banner.isHidden())
+
+    def test_dismissing_the_banner_is_remembered(self):
+        self.window.on_update_result({"release": {
+            "version": "9.9.9", "tag": "v9.9.9", "name": "RSS Reader Pro v9.9.9",
+            "url": "https://example.test/releases/v9.9.9"}, "manual": False})
+        self.window.dismiss_update()
+        self.assertTrue(self.window.update_banner.isHidden())
+        self.assertEqual(self.window.settings["dismissed_update"], "9.9.9")
+
+    def test_manual_update_check_reports_up_to_date(self):
+        with mock.patch.object(qt_gui.QMessageBox, "information") as info:
+            self.window.on_update_result({"release": {
+                "version": qt_gui.APP_VERSION, "tag": "v" + qt_gui.APP_VERSION,
+                "name": "Current", "url": ""}, "manual": True})
+        info.assert_called_once()
+
+    def test_update_check_can_be_disabled(self):
+        self.window.settings["check_updates"] = False
+        with mock.patch("qt_gui.threading.Thread") as thread_cls:
+            self.window.check_for_updates()
+        thread_cls.assert_not_called()
+        with mock.patch("qt_gui.threading.Thread") as thread_cls:
+            self.window.check_for_updates(manual=True)
+        thread_cls.assert_called_once()
+        self.window._update_check_running = False
+
+    def test_view_release_opens_the_release_page(self):
+        self.window.latest_release = {"version": "9.9.9", "url": "https://example.test/releases/v9.9.9"}
+        self.window.open_update_release()
+        self.assertEqual(self.browser_calls, ["https://example.test/releases/v9.9.9"])
+
+    def test_settings_dialog_can_disable_update_checks(self):
+        dialog = qt_gui.SettingsDialog({"check_updates": False}, self.window)
+        try:
+            self.assertFalse(dialog.value()["check_updates"])
+        finally:
+            dialog.close()
+
     def test_direct_video_opens_native_in_app_player(self):
         item = {
             "title": "Direct media",

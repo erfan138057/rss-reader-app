@@ -302,5 +302,40 @@ class PlainScannerTests(unittest.TestCase):
         sock.close.assert_called_once()
 
 
+class UpdateCheckTests(unittest.TestCase):
+    def test_version_comparison_ignores_prefix_and_suffix(self):
+        self.assertTrue(core.is_newer_version("v1.2.0", "1.1.1"))
+        self.assertTrue(core.is_newer_version("1.10.0", "1.9.9"))
+        self.assertFalse(core.is_newer_version("1.1.1", "1.1.1"))
+        self.assertFalse(core.is_newer_version("1.1", "1.1.0"))
+        self.assertFalse(core.is_newer_version("1.0.9", "1.1.0"))
+        self.assertFalse(core.is_newer_version("", "1.1.1"))
+        self.assertFalse(core.is_newer_version("release", "1.1.1"))
+
+    def test_fetch_latest_release_reads_tag_and_url(self):
+        response = mock.Mock(status_code=200)
+        response.json.return_value = {
+            "tag_name": "v1.2.0", "name": "RSS Reader Pro v1.2.0",
+            "html_url": "https://github.com/example/releases/tag/v1.2.0",
+            "published_at": "2026-12-01T10:00:00Z",
+        }
+        with mock.patch("core.httpx.get", return_value=response):
+            release = core.fetch_latest_release()
+        self.assertEqual(release["version"], "1.2.0")
+        self.assertEqual(release["tag"], "v1.2.0")
+        self.assertIn("/releases/tag/v1.2.0", release["url"])
+
+    def test_fetch_latest_release_handles_http_and_network_errors(self):
+        response = mock.Mock(status_code=403)
+        with mock.patch("core.httpx.get", return_value=response):
+            self.assertIsNone(core.fetch_latest_release())
+        with mock.patch("core.httpx.get", side_effect=OSError("offline")):
+            self.assertIsNone(core.fetch_latest_release())
+        bad = mock.Mock(status_code=200)
+        bad.json.return_value = {"tag_name": "nightly"}
+        with mock.patch("core.httpx.get", return_value=bad):
+            self.assertIsNone(core.fetch_latest_release())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

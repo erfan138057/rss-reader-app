@@ -96,10 +96,10 @@ Follow [Keep a Changelog](https://keepachangelog.com/) format:
 # Review and push: git push && git push --tags
 ```
 
-### Generate Release Notes for v1.1.1
+### Generate Release Notes for v1.2.0
 ```bash
-python release-notes.py 1.1.1
-# Output saved to release-notes-1.1.1.md
+python release-notes.py 1.2.0
+# Output saved to release-notes-1.2.0.md
 ```
 
 ### Manual Version Update

@@ -16,7 +16,7 @@
 
 **Professional RSS Desktop App with DNS-over-HTTPS censorship bypass**
 
-> **v1.1.1 is here:** a correctness release. Refreshes now always hit the network, articles sort by their real publication date across RSS and Atom feeds, and untrusted feed content can no longer inject markup into the reader.
+> **v1.2.0 is here:** RSS Reader Pro now tells you inside the app when a newer release is published. A dismissible banner links straight to the release, and the check can be turned off in Settings.
 
 <p align="center">
   <a href="https://github.com/erfan138057/rss-reader-app/releases/latest">
@@ -44,8 +44,9 @@
 | 🎬 Video | Native Qt playback for direct media; other providers open in your system player or browser |
 | 🎨 Signal Midnight UI | Curated dark interface with story cards, timeline mode and a reading-pulse panel |
 | 🩺 Feed health | Per-feed status, error details and one-click retry |
+| 🔔 Update check | In-app banner when a newer GitHub release is available; on by default and can be disabled |
 | ⚡ Smart Cache | In-memory feed cache plus a 64 MB bounded image cache |
-| 🛡️ Privacy First | 100% local — no data sent anywhere |
+| 🛡️ Privacy First | Local-first: feeds and reading data stay on your device; the only outside request is an optional GitHub release check |
 | 🔍 Auto Detection | Automatic video & image extraction |
 | 🗂️ Feed Manager | Add, remove, pin and categorize feeds |
 | 📋 Diagnostics | Built-in app log and a diagnostics panel for feed and cache state |
@@ -107,7 +108,7 @@ python -m unittest -q test_qt_gui.py
 ## 🎯 Perfect For
 
 - 🇮🇷 **Iranian users** — bypass DNS filtering out of the box
-- 🔒 **Privacy enthusiasts** — fully offline, zero telemetry
+- 🔒 **Privacy enthusiasts** — local-first data and zero telemetry
 - 📰 **News readers** — modern Signal Midnight dashboard with visual story cards and a focused reading workspace
 - 🎬 **Video consumers** — direct media plays in-app, other providers open with one click
 - 🐍 **Python developers** — clean modular codebase
@@ -172,7 +173,7 @@ MIT License — see [LICENSE](LICENSE) for details.
 
 **اپلیکیشن دسکتاپ مدیریت فید RSS با دور زدن فیلترینگ**
 
-> **نسخهٔ ۱.۱.۱ منتشر شد:** نسخهٔ اصلاح خطا. به‌روزرسانی‌ها همیشه از شبکه دریافت می‌شوند، خبرها بر اساس تاریخ واقعی انتشار مرتب می‌شوند و محتوای فیدها دیگر نمی‌تواند HTML ناخواسته وارد پنجرهٔ مقاله کند.
+> **نسخهٔ ۱.۲.۰ منتشر شد:** از این پس وقتی نسخهٔ تازه‌ای منتشر شود، در خود برنامه خبردار می‌شوید. یک بنر قابل‌بستن شما را به صفحهٔ انتشار نسخه می‌برد و این بررسی از تنظیمات قابل خاموش‌کردن است.
 
 <p align="center">
   <a href="https://github.com/erfan138057/rss-reader-app/releases/latest">
@@ -200,8 +201,9 @@ MIT License — see [LICENSE](LICENSE) for details.
 | 🎬 پخش ویدیو | پخش داخلی رسانهٔ مستقیم با Qt؛ سایر سرویس‌دهنده‌ها با پلیر سیستم یا مرورگر باز می‌شوند |
 | 🎨 رابط Signal Midnight | کارت‌های خبری، نمای خط زمانی و پنل نبض مطالعه |
 | 🩺 سلامت فید | وضعیت هر فید، جزئیات خطا و تلاش مجدد یک‌کلیکی |
+| 🔔 بررسی به‌روزرسانی | نمایش بنر در برنامه هنگام انتشار نسخهٔ تازه؛ به‌صورت پیش‌فرض روشن و قابل خاموش‌کردن |
 | ⚡ کش هوشمند | سرعت بالا با ذخیره محلی |
-| 🛡️ حریم خصوصی | ۱۰۰٪ محلی، بدون ارسال داده |
+| 🛡️ حریم خصوصی | داده‌ها روی دستگاه شما می‌مانند؛ تنها درخواست بیرونی، بررسی اختیاری نسخه در GitHub است |
 | 🔍 تشخیص خودکار | استخراج خودکار ویدیو و تصویر |
 | 🗂️ مدیریت فید | افزودن، حذف، پین کردن فیدها |
 | 📋 لاگ برنامه | مشاهده لاگ و خطاها |

@@ -1,5 +1,25 @@
 # RSS Reader - Release Notes
 
+## 📦 Version 1.2.0 - Update Notifications
+**Release Date:** November 30, 2026
+**Status:** Stable
+**Download:** [RSS Reader Pro v1.2.0](https://github.com/erfan138057/rss-reader-app/releases/tag/v1.2.0)
+
+### ✨ New
+- In-app update banner when a newer GitHub release is published, with a direct link to the release page
+- "Check for updates" action in the More tools menu, including an explicit up-to-date message
+- Automatic checks shortly after launch and every six hours; can be disabled in Settings
+- Dismissed releases stay hidden until a newer version appears
+
+### 🔒 Privacy
+- The update check contacts GitHub's public releases API only
+- No account, feed list, device or usage information is sent
+- All feeds, reading state, bookmarks and backups remain local
+
+Existing databases and settings continue to work unchanged.
+
+---
+
 ## 📦 Version 1.1.1 - Correctness Update
 **Release Date:** November 30, 2026
 **Status:** Stable

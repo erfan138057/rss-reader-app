@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-11-30
+
+### Added
+- In-app update notifications: when a newer GitHub release is published, a dismissible banner shows the new version and links to the release page.
+- "Check for updates" action in the More tools menu, with clear up-to-date and failure messages.
+- Automatic update checks shortly after launch and every six hours. They can be disabled in Settings, and dismissed versions stay hidden until a newer release appears.
+- Regression tests for version comparison, release fetching and the update banner.
+
+### Changed
+- The app contacts GitHub's public releases API for the update check. The request carries no account, feed, device or usage information.
+- Privacy documentation now describes this single optional outbound request instead of claiming the app never uses the network outside feeds.
+
 ## [1.1.1] - 2026-11-30
 
 ### Added

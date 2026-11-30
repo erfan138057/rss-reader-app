@@ -1,6 +1,6 @@
 # Version Information
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 __release_date__ = "2026-11-30"
 __status__ = "Stable"
 __build__ = "20261130"

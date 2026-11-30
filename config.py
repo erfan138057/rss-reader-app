@@ -99,6 +99,9 @@ DEFAULTS = {
     "auto_scroll":    False,
     "auto_scroll_speed": 2,
     "diagnostics_enabled": True,
+    "check_updates": True,   # notify when a newer GitHub release is published
+    "last_update_check": 0,  # epoch seconds of the last successful check
+    "dismissed_update": "",  # release version the user hid from the banner
     "deleted_feeds":  [],   # feeds the user explicitly removed — never re-add
     "added_feeds":    [],   # feeds the user manually added — always re-add
 }
