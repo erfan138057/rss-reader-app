@@ -1950,7 +1950,7 @@ class RSSApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _fetch_feed_data(self, url, feed_title, notify=False):
-        items = core.fetch_feed(url)
+        items = core.fetch_feed_result(url, use_cache=False).get("items", [])
         new_items = [item for item in items if self.store.upsert(item, url)]
         if notify and self._settings.get("notifications", True) and new_items:
             core.notify_new_items(feed_title, new_items)
@@ -1958,10 +1958,17 @@ class RSSApp:
 
     def _fetch_feed(self, url):
         feed = next((f for f in self.store.get_feeds() if f["url"] == url), {})
-        items, _ = self._fetch_feed_data(url, feed.get("title") or url, notify=True)
-        self.root.after(0, self._refresh_sidebar)
-        self.root.after(0, self._reload)
-        self.root.after(0, lambda: self._set_status(t("fetched", n=len(items), url=url)))
+        title = feed.get("title") or url
+
+        # This used to run the HTTP request on the Tk event thread, freezing the
+        # whole window until the feed answered or timed out.
+        def worker():
+            items, _ = self._fetch_feed_data(url, title, notify=True)
+            self.root.after(0, self._refresh_sidebar)
+            self.root.after(0, self._reload)
+            self.root.after(0, lambda: self._set_status(t("fetched", n=len(items), url=url)))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     # ── DNS ──
     def _show_bookmarks(self):

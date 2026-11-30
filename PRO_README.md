@@ -1,30 +1,32 @@
 # 🎙️ RSS Reader Pro - Professional RSS Management Desktop App
 
-A comprehensive Python desktop application for managing RSS feeds with advanced privacy and video features.
+A comprehensive Python desktop application for managing RSS feeds with privacy, feed-health and media features.
 
-![Python](https://img.shields.io/badge/Python-3.8%2B-blue)
+![Version](https://img.shields.io/badge/version-1.1.1-blue)
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Platform](https://img.shields.io/badge/Platform-Windows%2C%20Linux%2C%20Mac-lightgrey)
+![Platform](https://img.shields.io/badge/Platform-Windows%2C%20Linux-lightgrey)
 
 ## ✨ Key Features
 
-- ⚡ **DNS-over-HTTPS Support** - Bypass internet filters with secure connections
-- 🎬 **Redgifs Video Playback** - Native support for Redgifs videos
-- 🎧 **Audio Control** - Volume controls in VLC player (+/- buttons)
-- 🌟 **Dual UI Themes** - Reddit-style and Telegram-style interfaces
-- ⚡ **Smart Caching** - Fast performance with intelligent caching
-- 🛡️ **Privacy First** - No data sent to external servers, local SQLite storage
-- 📺 **YouTube Support** - Direct YouTube video detection and playback
-- 🔍 **Content Detection** - Automatic detection of videos and images in feeds
+- ⚡ **DNS-over-HTTPS** - Bypass internet filters with encrypted DNS and a built-in server scanner
+- 🎬 **Video support** - Native Qt playback for direct media; YouTube, Vimeo and Redgifs open in your system player or browser
+- 🎨 **Signal Midnight UI** - Story cards, timeline mode and a reading-pulse panel
+- 🩺 **Feed health** - Per-feed status, error details and one-click retry
+- ⚡ **Smart caching** - In-memory feed cache plus a bounded 64 MB image cache
+- 🛡️ **Privacy first** - No data sent to external servers, local SQLite storage
+- 🔍 **Content detection** - Automatic detection of videos and images in feeds
+- 📖 **Reader Mode** - Clean article text extracted from the source page
+- ⇄ **OPML & exports** - Import/export feeds and export bookmarks as HTML or PDF
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Python 3.8+
+- Python 3.10+
 - No VLC required; Qt handles compatible direct media and the system player handles other providers
 
 ### Installation
-\`\`\`bash
+```bash
 # Clone the repository
 git clone https://github.com/erfan138057/rss-reader-app.git
 cd rss-reader-app
@@ -34,16 +36,17 @@ pip install -r requirements.txt
 
 # Run the application
 python qt_gui.py
-\`\`\`
+```
 
-### Windows EXE (Coming Soon)
-Standalone executable will be available in Releases section.
+### Windows EXE
+A standalone Windows executable is published with every release:
+https://github.com/erfan138057/rss-reader-app/releases/latest
 
 ## 🎯 Use Cases
 
 - **Iranian Users**: Bypass internet filters with DNS-over-HTTPS
 - **Privacy Enthusiasts**: Complete local operation, no external servers
-- **Video Consumers**: Redgifs and YouTube video support
+- **Video Consumers**: Direct video playback plus one-click access to hosted providers
 - **Python Developers**: Clean, modular code for learning and contribution
 - **RSS Power Users**: Advanced feed management with modern features
 
@@ -51,34 +54,42 @@ Standalone executable will be available in Releases section.
 
 ### Basic Usage
 1. Add RSS feeds through the interface
-2. Browse articles in Reddit or Telegram style
-3. Click on videos to play them in built-in VLC player
+2. Browse articles in the card or timeline view
+3. Click a video article to play direct media in-app, or open hosted providers externally
 4. Use DNS-over-HTTPS for secure connections in restricted networks
 
 ### Video Playback
-- Redgifs videos play natively in VLC
-- YouTube videos open in browser or can be played externally
-- Volume controls available during playback
+- Direct media (`.mp4`, `.webm`, `.m3u8`) plays in the built-in Qt player
+- YouTube, Vimeo and Redgifs open in the browser or your system player
+- An optional custom player path can be configured in Settings
 
 ### Privacy Features
 - All data stored locally in SQLite
 - DNS-over-HTTPS encrypts DNS queries
 - No telemetry or external data collection
 
+## 🧪 Running the Tests
+
+```bash
+python -m unittest -q test_core.py
+QT_QPA_PLATFORM=offscreen python -m unittest -q test_qt_gui.py
+```
+
 ## 🛠️ Technical Details
 
 ### Built With
-- **Python 3.8+** - Core programming language
-- **PySide6 / Qt** - Modern desktop GUI framework with a custom Signal Modular design system
-- **System default media handler** - Video opens with the player's own installed/default application; optional custom player path supported
+- **Python 3.10+** - Core programming language
+- **PySide6 / Qt** - Modern desktop GUI framework with a custom Signal Midnight design system
+- **Qt Multimedia / system handler** - Direct media plays in-app; other providers use the user's own default application
 - **SQLite** - Local data storage
 - **httpx** - HTTP client with DoH support
+- **feedparser** - RSS/Atom parsing
 
 ### Architecture
 - Modular design (core, qt_gui, legacy gui compatibility layer, config separated)
-- Threading for non-blocking UI
-- Smart caching system for performance
-- Comprehensive error handling
+- Worker threads keep the UI responsive during refresh, Reader Mode and DNS scans
+- Versioned SQLite schema with automatic backups and in-place migrations
+- Comprehensive error handling and feed health reporting
 
 ## 🤝 Contributing
 
@@ -90,19 +101,19 @@ We love contributions! Here's how you can help:
 4. **Improve Docs**: Help us make documentation better
 
 ### Development Setup
-\`\`\`bash
+```bash
 # Fork and clone the repository
 # Create a virtual environment
 python -m venv venv
 source venv/bin/activate  # Linux/Mac
-venv\\Scripts\\activate  # Windows
+venv\Scripts\activate     # Windows
 
 # Install development dependencies
 pip install -r requirements.txt
 
 # Run tests
-python test_core.py
-\`\`\`
+python -m unittest -q test_core.py
+```
 
 ## ❓ Frequently Asked Questions
 
@@ -128,7 +139,6 @@ A: Yes! The video detection system is modular and easily extendable.
 
 - **GitHub Issues**: Bug reports and feature requests
 - **Discussions**: Ideas and questions
-- **Twitter**: Follow for updates
 
 ## 📜 License
 
@@ -136,8 +146,8 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## 🙏 Acknowledgments
 
-- VLC team for excellent media playback
-- Python community for amazing tools and libraries
+- The Qt and PySide6 teams for the desktop framework
+- The Python community for the tools and libraries used here
 - Open-source contributors who make projects like this possible
 
 ---

@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -15,7 +16,7 @@ if str(ROOT) not in sys.path:
 import config
 import core
 import qt_gui
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton, QTextBrowser
 
 
 class QuietMonitor:
@@ -140,6 +141,78 @@ class QtInteractionTests(unittest.TestCase):
         release.set()
         time.sleep(0.1)
         self.window.fetch_feed_data = original
+
+    def test_load_images_setting_is_honoured(self):
+        recorded = []
+        original = qt_gui.ImageLabel.load
+        qt_gui.ImageLabel.load = lambda _self, url, article_url="": recorded.append(url)
+        try:
+            self.window.settings["load_images"] = True
+            self.window.refresh_view()
+            self.assertTrue(recorded, "cards should request images when the setting is on")
+            recorded.clear()
+            self.window.settings["load_images"] = False
+            self.window.refresh_view()
+            self.assertEqual(recorded, [], "cards must not request images when the setting is off")
+        finally:
+            qt_gui.ImageLabel.load = original
+
+    def test_settings_dialog_accepts_values_outside_the_presets(self):
+        dialog = qt_gui.SettingsDialog(
+            {"check_interval": 120, "font_size": 14, "auto_scroll_speed": 7}, self.window)
+        try:
+            value = dialog.value()
+        finally:
+            dialog.close()
+        self.assertEqual(value["check_interval"], 120)
+        self.assertEqual(value["font_size"], 14)
+        self.assertEqual(value["auto_scroll_speed"], 7)
+
+    def test_filter_dialog_does_not_apply_a_date_range_by_default(self):
+        dialog = qt_gui.FilterDialog({}, self.window)
+        try:
+            value = dialog.value()
+        finally:
+            dialog.close()
+        self.assertEqual(value["from"], "")
+        self.assertEqual(value["to"], "")
+
+    def test_shortcuts_are_ignored_while_typing_in_search(self):
+        item = self.window.store.get_items("https://news.example/rss")[0]
+        self.window.focused_item = item
+        before = self.window.store.get_items("https://news.example/rss")[0]["bookmarked"]
+        with mock.patch.object(qt_gui.MainWindow, "_text_input_has_focus", return_value=True):
+            self.window.shortcut_bookmark()
+        after = self.window.store.get_items("https://news.example/rss")[0]["bookmarked"]
+        self.assertEqual(before, after)
+
+    def test_detail_dialog_renders_feed_markup_as_text(self):
+        item = {
+            "title": "Markup article",
+            "link": "https://news.example/markup",
+            "feed": "https://news.example/rss",
+            "summary": "<img src='https://tracker.example/pixel.gif'>visible text",
+            "published": "2026-08-18",
+        }
+        dialog = qt_gui.DetailDialog(item, self.window)
+        try:
+            view = dialog.findChildren(QTextBrowser)[0]
+            self.assertIn("<img", view.toPlainText())
+        finally:
+            dialog.close()
+
+    def test_video_dialog_uses_configured_player_path_from_main_window(self):
+        self.window.settings["external_player_path"] = "/opt/player/custom-player"
+        detail = qt_gui.DetailDialog(
+            {"title": "Clip", "link": "https://news.example/clip", "feed": "https://news.example/rss",
+             "summary": "", "video_url": "https://example.test/clip.mp4", "video_type": "direct"},
+            self.window)
+        dialog = qt_gui.VideoDialog("https://example.test/clip.mp4", "Clip", detail)
+        try:
+            self.assertEqual(dialog._player_path(), "/opt/player/custom-player")
+        finally:
+            dialog.close()
+            detail.close()
 
     def test_direct_video_opens_native_in_app_player(self):
         item = {

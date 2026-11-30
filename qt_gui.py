@@ -5,6 +5,7 @@ single source of truth for feeds, persistence, imports/exports, networking and m
 """
 from __future__ import annotations
 
+import html
 import os
 import sys
 import time
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
 import config
 import core
 from i18n import t, set_lang
+from version import __version__ as APP_VERSION
 
 # ---------------------------------------------------------------------------
 # Design system
@@ -99,7 +101,11 @@ QTextBrowser {{ background: {C['surface']}; border: 0; padding: 14px; color: {C[
 
 
 def label(text: str, size: int = 11, color: str | None = None, bold: bool = False) -> QLabel:
-    w = QLabel(text)
+    w = QLabel()
+    # Feed titles and summaries are untrusted text. PlainText prevents a title
+    # that happens to look like markup from being rendered as rich text.
+    w.setTextFormat(Qt.PlainText)
+    w.setText(text)
     f = QFont("Segoe UI", max(7, size + UI_FONT_DELTA))
     f.setBold(bold)
     w.setFont(f)
@@ -115,6 +121,18 @@ def button(text: str, object_name: str = "", checkable: bool = False) -> QPushBu
     w.setCursor(Qt.PointingHandCursor)
     w.setFocusPolicy(Qt.StrongFocus)
     return w
+
+
+def _select_combo_value(combo: QComboBox, value) -> None:
+    """Select a stored value, adding it when it is not one of the presets.
+
+    A settings file with a custom refresh interval (for example 120) used to
+    leave the combo box empty, and ``int(currentText())`` then failed on save.
+    """
+    text = str(value)
+    if combo.findText(text) < 0:
+        combo.addItem(text)
+    combo.setCurrentText(text)
 
 
 def open_system_video(url: str, external_player_path: str = ""):
@@ -239,10 +257,11 @@ class ArticleCard(QFrame):
     opened = Signal(dict)
     menu_requested = Signal(dict, object)
 
-    def __init__(self, item: dict, featured: bool = False, parent=None):
+    def __init__(self, item: dict, featured: bool = False, parent=None, load_images: bool = True):
         super().__init__(parent)
         self.item = item
         self.featured = featured
+        self.load_images = load_images
         self.setObjectName("articleCard")
         self.setCursor(Qt.PointingHandCursor)
         # Every grid tile has a deterministic footprint; asynchronous image loads
@@ -266,8 +285,9 @@ class ArticleCard(QFrame):
         self.image.setFixedHeight(image_h)
         layout.addWidget(self.image)
         image_url = self.item.get("image_url") or ""
-        app_settings = getattr(self.window(), "settings", {})
-        if app_settings.get("load_images", True):
+        # The card is built before it is parented into the grid, so window()
+        # is still None here. The setting is passed in explicitly by the view.
+        if self.load_images:
             self.image.load(image_url, self.item.get("link") or "")
 
         top = QHBoxLayout()
@@ -359,7 +379,15 @@ class VideoDialog(QDialog):
         self.player.play()
 
     def _player_path(self) -> str:
-        return getattr(self.parent(), "settings", {}).get("external_player_path", "")
+        # The dialog is parented to the article window, not the main window, so
+        # walk up until a widget that owns the settings is found.
+        widget = self.parent()
+        while widget is not None:
+            settings = getattr(widget, "settings", None)
+            if settings:
+                return settings.get("external_player_path", "")
+            widget = widget.parent()
+        return ""
 
     def toggle_playback(self):
         if self.player.playbackState() == QMediaPlayer.PlayingState:
@@ -392,7 +420,10 @@ class DetailDialog(QDialog):
         meta = f"{(item.get('published') or '')[:16]}   ·   {urlparse(item.get('feed', '')).netloc}"
         layout.addWidget(label(meta, 9, C["muted"]))
         view = QTextBrowser()
-        summary = item.get("summary") or ""
+        # Summaries are plain text extracted from a feed. Inserting them into an
+        # HTML document unescaped let a feed inject markup (and load remote
+        # images) inside the article window.
+        summary = html.escape(item.get("summary") or "").replace("\n", "<br>")
         view.setHtml(f"<h3 style='color:{C['teal']}'>Summary</h3><p>{summary}</p><p style='color:{C['muted']}'>Open Reader Mode for a clean version of the full article.</p>")
         layout.addWidget(view, 1)
         bar = QHBoxLayout()
@@ -452,9 +483,25 @@ class ReaderDialog(QDialog):
 
     def load_reader(self):
         try:
-            self.reader_signals.done.emit(core.fetch_reader_content(self.item.get("link", "")))
+            result = core.fetch_reader_content(self.item.get("link", ""))
         except Exception as exc:
-            self.reader_signals.failed.emit(str(exc))
+            self._emit_reader_failure(str(exc))
+        else:
+            self._emit_reader_result(result)
+
+    def _emit_reader_result(self, result):
+        # The dialog may be closed while the article is still downloading; Qt
+        # deletes the signal source and emitting would raise in the worker.
+        try:
+            self.reader_signals.done.emit(result)
+        except RuntimeError:
+            pass
+
+    def _emit_reader_failure(self, message):
+        try:
+            self.reader_signals.failed.emit(message)
+        except RuntimeError:
+            pass
 
     def apply_reader(self, result: dict):
         self.title.setText(result.get("title") or self.item.get("title") or "Reader Mode")
@@ -471,26 +518,39 @@ class FilterDialog(QDialog):
         self.unread.setChecked(state.get("unread", False))
         self.bookmarked = QCheckBox("Bookmarks only")
         self.bookmarked.setChecked(state.get("bookmarked", False))
-        layout.addWidget(self.unread); layout.addWidget(self.bookmarked)
+        # Dates are opt-in. Previously opening this dialog and pressing OK
+        # applied a 2000..today range, which silently hid undated articles.
+        self.use_dates = QCheckBox("Filter by date range")
+        self.use_dates.setChecked(bool(state.get("from") or state.get("to")))
+        layout.addWidget(self.unread); layout.addWidget(self.bookmarked); layout.addWidget(self.use_dates)
         form = QFormLayout()
         self.from_date = QDateEdit()
         self.from_date.setCalendarPopup(True)
         self.to_date = QDateEdit()
         self.to_date.setCalendarPopup(True)
+        self.from_date.setMinimumDate(QDate(2000, 1, 1))
+        self.to_date.setMinimumDate(QDate(2000, 1, 1))
         self.from_date.setSpecialValueText("Any date")
         self.to_date.setSpecialValueText("Any date")
-        self.from_date.setDate(QDate.fromString(state.get("from", ""), "yyyy-MM-dd") if state.get("from") else QDate(2000, 1, 1))
-        self.to_date.setDate(QDate.fromString(state.get("to", ""), "yyyy-MM-dd") if state.get("to") else QDate.currentDate())
+        start = QDate.fromString(state.get("from", ""), "yyyy-MM-dd")
+        end = QDate.fromString(state.get("to", ""), "yyyy-MM-dd")
+        self.from_date.setDate(start if start.isValid() else QDate(2000, 1, 1))
+        self.to_date.setDate(end if end.isValid() else QDate.currentDate())
         form.addRow("From", self.from_date); form.addRow("To", self.to_date)
         layout.addLayout(form)
+        self.use_dates.toggled.connect(self.from_date.setEnabled)
+        self.use_dates.toggled.connect(self.to_date.setEnabled)
+        self.from_date.setEnabled(self.use_dates.isChecked())
+        self.to_date.setEnabled(self.use_dates.isChecked())
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
     def value(self) -> dict:
+        use_dates = self.use_dates.isChecked()
         return {"unread": self.unread.isChecked(), "bookmarked": self.bookmarked.isChecked(),
-                "from": self.from_date.date().toString("yyyy-MM-dd"),
-                "to": self.to_date.date().toString("yyyy-MM-dd")}
+                "from": self.from_date.date().toString("yyyy-MM-dd") if use_dates else "",
+                "to": self.to_date.date().toString("yyyy-MM-dd") if use_dates else ""}
 
 
 class SettingsDialog(QDialog):
@@ -507,15 +567,15 @@ class SettingsDialog(QDialog):
         self.theme = QLabel("Signal Midnight")
         self.theme.setStyleSheet(f"color: {C['teal']}; font-weight: 600;")
         self.font_size = QComboBox(); self.font_size.addItems([str(v) for v in range(8, 17)])
-        self.font_size.setCurrentText(str(settings.get("font_size", 9)))
+        _select_combo_value(self.font_size, settings.get("font_size", 9))
         self.images = QCheckBox(t("img_load_label")); self.images.setChecked(settings.get("load_images", True))
         self.notifications = QCheckBox(t("notifications_label")); self.notifications.setChecked(settings.get("notifications", True))
         self.internal_video = QCheckBox(t("video_internal")); self.internal_video.setChecked(settings.get("video_playback_mode", "in_app") == "in_app")
         self.player = QLineEdit(settings.get("external_player_path", "")); self.player.setPlaceholderText("Optional custom media-player path")
         self.interval = QComboBox(); self.interval.addItems(["0", "60", "300", "900", "1800"])
-        self.interval.setCurrentText(str(settings.get("check_interval", config.CHECK_INTERVAL)))
+        _select_combo_value(self.interval, settings.get("check_interval", config.CHECK_INTERVAL))
         self.scroll_speed = QComboBox(); self.scroll_speed.addItems([str(v) for v in range(1, 11)])
-        self.scroll_speed.setCurrentText(str(settings.get("auto_scroll_speed", 2)))
+        _select_combo_value(self.scroll_speed, settings.get("auto_scroll_speed", 2))
         form.addRow(t("lang_label"), self.language); form.addRow(t("theme_label"), self.theme); form.addRow(t("font_size_label"), self.font_size)
         form.addRow(t("interval_label"), self.interval); form.addRow(t("auto_scroll_speed"), self.scroll_speed)
         form.addRow(self.images); form.addRow(self.notifications); form.addRow(self.internal_video); form.addRow(t("video_player_path"), self.player)
@@ -558,7 +618,7 @@ class MainWindow(QMainWindow):
         self.sort = self.settings.get("sort", "newest")
         self.show_read = self.settings.get("show_read", True)
         self.auto_scroll = self.settings.get("auto_scroll", False)
-        self.setWindowTitle("RSS Reader Pro")
+        self.setWindowTitle(f"RSS Reader Pro {APP_VERSION}")
         self.setMinimumSize(1240, 760)
         self.resize(1520, 920)
         self.build_ui()
@@ -627,7 +687,13 @@ class MainWindow(QMainWindow):
     def make_header(self):
         header = QFrame(); header.setObjectName("topBar"); layout = QHBoxLayout(header); layout.setContentsMargins(0, 0, 0, 10)
         box = QVBoxLayout(); self.heading = label(t("all_news"), 18, C["text"], True); self.subheading = label("", 9, C["muted"]); box.addWidget(self.heading); box.addWidget(self.subheading); layout.addLayout(box); layout.addStretch(1)
-        self.auto_btn = button("□  " + t("auto_scroll"), "darkButton", True); self.auto_btn.clicked.connect(self.toggle_auto); layout.addWidget(self.auto_btn)
+        self.auto_btn = button("□  " + t("auto_scroll"), "darkButton", True)
+        # Keep the toggle in sync with the persisted setting, otherwise it shows
+        # "off" after a rebuild even while the auto-scroll timer is running.
+        self.auto_btn.setChecked(bool(self.auto_scroll))
+        if self.auto_scroll:
+            self.auto_btn.setText("✓  " + t("auto_scroll"))
+        self.auto_btn.clicked.connect(self.toggle_auto); layout.addWidget(self.auto_btn)
         mark = button("✓  " + t("mark_all_read"), "darkButton"); mark.clicked.connect(self.mark_all_read); layout.addWidget(mark)
         return header
 
@@ -754,8 +820,9 @@ class MainWindow(QMainWindow):
         featured = QGridLayout(); featured.setSpacing(10)
         for column in range(3):
             featured.setColumnStretch(column, 1)
+        load_images = bool(self.settings.get("load_images", True))
         for idx, item in enumerate(items[:3]):
-            card = ArticleCard(item, featured=True); card.opened.connect(self.open_item); card.menu_requested.connect(self.article_menu); featured.addWidget(card, 0, idx)
+            card = ArticleCard(item, featured=True, load_images=load_images); card.opened.connect(self.open_item); card.menu_requested.connect(self.article_menu); featured.addWidget(card, 0, idx)
         outer.addLayout(featured)
 
         # Top stories are not duplicated in Latest Stories.  Keeping the two
@@ -770,7 +837,7 @@ class MainWindow(QMainWindow):
             for idx, item in enumerate(remaining):
                 row, column = divmod(idx, 3)
                 grid.setRowMinimumHeight(row, 286)
-                card = ArticleCard(item, featured=False); card.opened.connect(self.open_item); card.menu_requested.connect(self.article_menu); grid.addWidget(card, row, column)
+                card = ArticleCard(item, featured=False, load_images=load_images); card.opened.connect(self.open_item); card.menu_requested.connect(self.article_menu); grid.addWidget(card, row, column)
             outer.addLayout(grid)
         outer.addStretch(1)
 
@@ -802,7 +869,7 @@ class MainWindow(QMainWindow):
         except ValueError as exc:
             QMessageBox.warning(self, "Add feed", str(exc))
             return
-        added = set(self.settings.get("added_feeds", [])); added.add(url.strip()); self.settings["added_feeds"] = sorted(added); config.save_settings(self.settings); self.refresh_all()
+        added = set(self.settings.get("added_feeds", [])); added.add(normalized_url); self.settings["added_feeds"] = sorted(added); config.save_settings(self.settings); self.refresh_all()
 
     def retry_feed(self, url):
         self.set_status("Retrying feed…")
@@ -867,7 +934,12 @@ class MainWindow(QMainWindow):
         path, selected = QFileDialog.getSaveFileName(self, "Export bookmarks", "bookmarks.html", "HTML (*.html);;PDF (*.pdf)")
         if path:
             try:
-                if path.lower().endswith(".pdf"): self.store.export_bookmarks_pdf(path)
+                # Honour the chosen filter instead of the typed extension: a user
+                # who picks "PDF" and types "saved" used to get an HTML file.
+                want_pdf = selected.startswith("PDF") or path.lower().endswith(".pdf")
+                if want_pdf:
+                    if not path.lower().endswith(".pdf"): path += ".pdf"
+                    self.store.export_bookmarks_pdf(path)
                 else:
                     if not path.lower().endswith(".html"): path += ".html"
                     self.store.export_bookmarks_html(path)
@@ -885,9 +957,13 @@ class MainWindow(QMainWindow):
             def worker():
                 try:
                     results = core.DNSScanner().scan_all(config.DOH_SERVERS, config.FILTER_TEST_SITES)
-                    signals.done.emit([f"{r['name']}: {'OK' if r['working'] else 'Unavailable'} · {r.get('latency_ms') or '-'}ms" for r in results])
+                    lines = [f"{r['name']}: {'OK' if r['working'] else 'Unavailable'} · {r.get('latency_ms') or '-'}ms" for r in results]
                 except Exception as exc:
-                    signals.failed.emit(str(exc))
+                    try: signals.failed.emit(str(exc))
+                    except RuntimeError: pass
+                    return
+                try: signals.done.emit(lines)
+                except RuntimeError: pass
             threading.Thread(target=worker, daemon=True).start()
         scan.clicked.connect(run); dlg.exec()
 
@@ -913,11 +989,15 @@ class MainWindow(QMainWindow):
 
     def rebuild_ui(self):
         active = self.active_feed
+        query = self.search.text() if hasattr(self, "search") else ""
         old_root = self.centralWidget()
         self.build_ui()
         if old_root is not None:
             old_root.deleteLater()
         self.active_feed = active
+        # Rebuilding for a settings change must not silently clear the search
+        # the user was in the middle of typing.
+        self.search.setText(query)
         self.refresh_all()
 
     def open_settings(self):
@@ -1013,7 +1093,9 @@ class MainWindow(QMainWindow):
         if self._closing.is_set():
             return []
         self.store.update_feed_status(url, "loading", "")
-        result = core.fetch_feed_result(url)
+        # Refresh always goes to the network; the in-memory cache is only for
+        # repeated lookups within a session, not for user-visible refreshes.
+        result = core.fetch_feed_result(url, use_cache=False)
         if self._closing.is_set():
             return []
         items = result.get("items", [])
@@ -1049,14 +1131,31 @@ class MainWindow(QMainWindow):
     def set_status(self, value):
         self.status.setText(value)
 
+    @staticmethod
+    def _text_input_has_focus() -> bool:
+        """True while a text field owns the keyboard, so typing is never hijacked."""
+        return isinstance(QApplication.focusWidget(), (QLineEdit, QTextEdit, QTextBrowser))
+
     def install_shortcuts(self):
-        QShortcut(QKeySequence("Space"), self, activated=lambda: self.content_scroll.verticalScrollBar().setValue(self.content_scroll.verticalScrollBar().value() + 220))
+        QShortcut(QKeySequence("Space"), self, activated=self.shortcut_scroll)
         QShortcut(QKeySequence("B"), self, activated=self.shortcut_bookmark)
-        QShortcut(QKeySequence("O"), self, activated=lambda: webbrowser.open(self.focused_item.get("link", "")) if self.focused_item else None)
+        QShortcut(QKeySequence("O"), self, activated=self.shortcut_open)
+
+    def shortcut_scroll(self):
+        if self._text_input_has_focus():
+            return
+        bar = self.content_scroll.verticalScrollBar()
+        bar.setValue(bar.value() + 220)
+
+    def shortcut_open(self):
+        if self._text_input_has_focus() or not self.focused_item:
+            return
+        webbrowser.open(self.focused_item.get("link", ""))
 
     def shortcut_bookmark(self):
-        if self.focused_item:
-            self.store.toggle_bookmark(self.focused_item["id"]); self.refresh_view()
+        if self._text_input_has_focus() or not self.focused_item:
+            return
+        self.store.toggle_bookmark(self.focused_item["id"]); self.refresh_view()
 
     def closeEvent(self, event):
         # Workers are daemon threads, so they may finish after the Qt event loop.
@@ -1072,6 +1171,9 @@ class MainWindow(QMainWindow):
 
 def run():
     app = QApplication.instance() or QApplication(sys.argv)
+    app.setApplicationName("RSS Reader Pro")
+    app.setApplicationVersion(APP_VERSION)
+    app.setOrganizationName("RSS Reader Pro")
     app.setWindowIcon(app_icon())
     app.setStyleSheet(APP_QSS)
     window = MainWindow()

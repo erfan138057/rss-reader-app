@@ -1,5 +1,31 @@
 # RSS Reader - Release Notes
 
+## 📦 Version 1.1.1 - Correctness Update
+**Release Date:** November 30, 2026
+**Status:** Stable
+**Download:** [RSS Reader Pro v1.1.1](https://github.com/erfan138057/rss-reader-app/releases/tag/v1.1.1)
+
+### 🐛 Reliability and Correctness
+- Refreshes always hit the network, so new articles are no longer hidden by the in-memory cache
+- Publication dates are stored as timestamps for correct newest/oldest ordering across RSS and Atom
+- Feed summaries are rendered as plain text instead of raw HTML
+- The "Load images" setting is honoured by article cards
+- Importing OPML without folders preserves existing feed categories
+- Advanced search tolerates items with a missing title or summary
+- The advanced filter only applies a date range when explicitly enabled
+- Settings accept refresh intervals, font sizes and scroll speeds outside the presets
+- Reader Mode and the DNS scanner no longer raise when closed mid-request
+- Redgifs links in article text open the correct site; the in-app player honours the configured player path
+- DNS probe sockets are closed on timeout and repeated DoH activation no longer stacks resolvers
+- The legacy Tkinter window no longer blocks while a feed refreshes
+- PDF bookmark exports are written as PDF when that filter is selected
+
+Existing databases migrate automatically from schema v3 to v4 with a rolling backup.
+
+This release remains local-first: no mandatory account, cloud synchronization, advertising or telemetry.
+
+---
+
 ## 📦 Version 1.1.0 - User Experience Update
 **Release Date:** November 5, 2026
 **Status:** Stable
@@ -26,7 +52,7 @@ This release remains local-first: no mandatory account, cloud synchronization, a
 ### ✨ New Features
 - **DNS-over-HTTPS (DoH) Support**: Bypass censorship with built-in DNS scanner
 - **Video Playback**: Full support for YouTube, Vimeo, Redgifs, and direct video links
-- **Dual UI Styles**: Telegram-style chat view and Reddit-style card view
+- **Multiple Views**: story card grid and timeline view
 - **Multi-language**: English and Persian (Farsi) support
 - **Smart Caching**: Reduce bandwidth usage with intelligent feed caching
 - **Internet Monitoring**: Real-time network status monitoring
@@ -35,12 +61,12 @@ This release remains local-first: no mandatory account, cloud synchronization, a
 - **DNS Scanner**: Test and select fastest DNS servers
 - **Video Detection**: Auto-detect video platforms from links
 - **Image Support**: Display images from feeds
-- **Customizable**: Multiple themes, font sizes, and display options
+- **Customizable**: Font sizes and display options
 - **Persistent Settings**: Save preferences between sessions
 
 ### 🛠️ Technical Details
 - **Platform**: Windows and Linux (PySide6/Qt-based)
-- **Dependencies**: httpx, feedparser, Pillow, python-vlc
+- **Dependencies**: httpx, feedparser, Pillow, PySide6
 - **Database**: SQLite for feed storage
 - **Cache**: In-memory caching with expiration
 
@@ -68,7 +94,7 @@ This release remains local-first: no mandatory account, cloud synchronization, a
 - ✅ Redgifs support
 - ✅ DNS server scanning
 - ✅ Persian/English language switching
-- ✅ Telegram/Reddit view styles
+- ✅ Card and timeline view styles
 - ✅ Image display from feeds
 
 ---
@@ -80,13 +106,13 @@ This release remains local-first: no mandatory account, cloud synchronization, a
 - [ ] System tray integration
 - [ ] More export and customization options
 
-### Version 1.2.0 (Q2 2025)
+### Version 1.3.0 (planned)
 - [ ] Mobile companion app
-- [ ] Cloud sync between devices
+- [ ] Optional self-hosted sync between devices
 - [ ] Advanced filtering rules
 - [ ] Plugin system for extensions
 
-### Version 2.0.0 (Q3 2025)
+### Version 2.0.0 (planned)
 - [ ] Cross-platform support (Linux, macOS)
 - [ ] Web dashboard
 - [ ] API for developers
@@ -106,7 +132,6 @@ This release remains local-first: no mandatory account, cloud synchronization, a
 - **OS**: Windows 11
 - **RAM**: 4GB+
 - **Storage**: 100MB free space
-- **VLC**: Installed for best video experience
 
 ---
 
@@ -121,7 +146,7 @@ This release remains local-first: no mandatory account, cloud synchronization, a
 ```bash
 # Clone the repository
 git clone https://github.com/erfan138057/rss-reader-app.git
-cd rss-reader
+cd rss-reader-app
 
 # Install dependencies
 pip install -r requirements.txt
@@ -165,4 +190,4 @@ MIT License - See [LICENSE](LICENSE) file for details.
 
 ---
 
-*Last Updated: January 2025*
+*Last Updated: November 2026*

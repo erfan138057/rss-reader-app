@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for RSS Reader Pro core functionality."""
 import os
+import socket
 import sys
 import tempfile
 import unittest
@@ -47,6 +48,18 @@ class CoreHelpersTests(unittest.TestCase):
 
         url, video_type = core.detect_video(MockEntry(link="https://example.com/video.mp4"))
         self.assertEqual((url, video_type), ("https://example.com/video.mp4", "direct"))
+
+    def test_redgifs_link_in_body_text_keeps_redgifs_host(self):
+        entry = MockEntry(link="https://example.test/story",
+                          summary="Watch it here: https://redgifs.com/watch/coolvideo123")
+        url, video_type = core.detect_video(entry)
+        self.assertEqual(video_type, "redgifs")
+        self.assertEqual(url, "https://redgifs.com/watch/coolvideo123")
+
+    def test_ip_detection_rejects_shorthand_numbers(self):
+        self.assertFalse(core._is_ip("1.1"))
+        self.assertFalse(core._is_ip("10"))
+        self.assertTrue(core._is_ip("2001:db8::1"))
 
     def test_image_extraction_and_cache(self):
         entry = MockEntry(media_thumbnail=[{"url": "https://example.com/image.jpg"}])
@@ -228,6 +241,65 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(len(imported.get_feeds()), 2)
         finally:
             imported.conn.close()
+
+    def test_upsert_accepts_partial_items(self):
+        feed = "https://news.example/rss"
+        self.store.add_feed(feed, "News", "اخبار")
+        self.assertTrue(self.store.upsert({"title": "Only a title"}, feed))
+        saved = self.store.get_items(feed)[0]
+        self.assertEqual(saved["title"], "Only a title")
+        self.assertEqual(saved["summary"], "")
+
+    def test_legacy_rows_with_null_text_do_not_break_search(self):
+        feed = "https://news.example/rss"
+        self.store.add_feed(feed, "News", "اخبار")
+        self.store.conn.execute(
+            "INSERT INTO items (id, feed, title, summary) VALUES ('legacy:1', ?, NULL, NULL)",
+            (feed,))
+        self.store.conn.commit()
+        self.assertEqual(self.store.search_items("anything", feed), [])
+        self.assertEqual(self.store.search_items("", feed)[0]["id"], "legacy:1")
+
+    def test_newest_sort_uses_real_dates_not_text(self):
+        feed = "https://news.example/rss"
+        self.store.add_feed(feed, "News", "اخبار")
+        # Insert the newer ISO item first: rowid ordering alone would be wrong,
+        # and raw text ordering would always put the ISO value first.
+        self.store.upsert(make_item("iso", "ISO item", "2026-08-20T10:00:00"), feed)
+        self.store.upsert(make_item("rfc", "RFC item", "Mon, 10 Aug 2026 10:00:00 GMT"), feed)
+        self.assertEqual(
+            [item["title"] for item in self.store.get_items(feed)], ["ISO item", "RFC item"])
+        self.assertEqual(
+            [item["title"] for item in self.store.get_items(feed, "oldest")], ["RFC item", "ISO item"])
+
+    def test_updating_a_feed_keeps_its_category(self):
+        feed = "https://news.example/rss"
+        self.store.add_feed(feed, "News", "فناوری")
+        self.store.add_feed(feed, "Renamed news")
+        saved = self.store.get_feeds()[0]
+        self.assertEqual(saved["title"], "Renamed news")
+        self.assertEqual(saved["category"], "فناوری")
+
+    def test_explicit_refresh_can_bypass_the_feed_cache(self):
+        empty_feed = b"<?xml version='1.0'?><rss version='2.0'><channel><title>Empty</title></channel></rss>"
+        response = mock.Mock(status_code=200, content=empty_feed)
+        core.clear_cache()
+        with mock.patch("core.httpx.get", return_value=response) as request:
+            core.fetch_feed_result("https://cache.example/rss")
+            core.fetch_feed_result("https://cache.example/rss")
+            self.assertEqual(request.call_count, 1)
+            core.fetch_feed_result("https://cache.example/rss", use_cache=False)
+            self.assertEqual(request.call_count, 2)
+
+
+class PlainScannerTests(unittest.TestCase):
+    def test_socket_is_closed_when_probe_times_out(self):
+        sock = mock.Mock()
+        sock.recvfrom.side_effect = socket.timeout
+        with mock.patch("core.socket.socket", return_value=sock):
+            result = core.PlainDNSScanner().scan_ip("192.0.2.1")
+        self.assertFalse(result["working"])
+        sock.close.assert_called_once()
 
 
 if __name__ == "__main__":

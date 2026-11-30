@@ -4,6 +4,8 @@ DNS scanner + DoH + feed fetch + images + video detection + SQLite + internet mo
 """
 import httpx
 import feedparser
+import ipaddress
+import os
 import socket
 import sqlite3
 import time
@@ -15,7 +17,7 @@ import logging
 import sys
 import shutil
 from urllib.parse import urlparse
-from datetime import datetime
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -33,10 +35,40 @@ except ImportError:
     NOTIFICATIONS_OK = False
 
 import config
+from version import __version__ as APP_VERSION
 
 # ---------------------------------------------------------------------------
 # Logger
 # ---------------------------------------------------------------------------
+class _ConsoleHandler(logging.StreamHandler):
+    """Console handler that survives code pages without Persian glyphs.
+
+    A Windows console running cp1252 raises UnicodeEncodeError for feed titles
+    and categories such as "اخبار"; the default StreamHandler then prints a
+    full logging traceback for every single line instead of the message.
+    """
+
+    def emit(self, record):
+        try:
+            message = self.format(record) + self.terminator
+        except Exception:
+            self.handleError(record)
+            return
+        stream = self.stream
+        encoding = getattr(stream, "encoding", None) or "utf-8"
+        try:
+            stream.write(message)
+        except UnicodeEncodeError:
+            stream.write(message.encode(encoding, "replace").decode(encoding, "replace"))
+        except Exception:
+            self.handleError(record)
+            return
+        try:
+            self.flush()
+        except Exception:
+            pass
+
+
 class AppLogger:
     def __init__(self, max_lines=500):
         self._lines = []
@@ -45,7 +77,10 @@ class AppLogger:
         self._callbacks = []
         self.logger = logging.getLogger("RSSReader")
         self.logger.setLevel(logging.DEBUG)
-        h = logging.StreamHandler(sys.stdout)
+        # Keep the application logger out of the root handlers, otherwise every
+        # message is printed twice once another library configures logging.
+        self.logger.propagate = False
+        h = _ConsoleHandler(sys.stdout)
         h.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s", "%H:%M:%S"))
         self.logger.addHandler(h)
 
@@ -75,8 +110,16 @@ LOG = AppLogger()
 # DoH resolver
 # ---------------------------------------------------------------------------
 def _is_ip(h):
-    try: socket.inet_aton(h); return True
-    except: return False
+    """Return True only for a well-formed IP address literal.
+
+    ``socket.inet_aton`` also accepts shorthand such as ``1.1`` or ``10`` and
+    would therefore classify ordinary hostnames as addresses.
+    """
+    try:
+        ipaddress.ip_address((h or "").strip())
+        return True
+    except ValueError:
+        return False
 
 def doh_resolve(host, doh_ip, doh_host, timeout=3, verify=True):
     """Resolve host using DNS-over-HTTPS with proper error handling."""
@@ -106,15 +149,29 @@ def doh_resolve(host, doh_ip, doh_host, timeout=3, verify=True):
     return None
 
 _doh_lock = threading.Lock()
+_doh_state = {"ip": None, "host": None}
 
 def install_doh_resolver(doh_ip, doh_host):
+    """Route socket lookups through DoH.
+
+    Calling this more than once (for example after scanning for a new server)
+    only updates the active server. Wrapping ``getaddrinfo`` repeatedly would
+    stack resolvers and turn a single lookup into several DoH round-trips.
+    """
     with _doh_lock:
-        orig = socket.getaddrinfo
-        def patched(host, *a, **kw):
-            if _is_ip(host): return orig(host, *a, **kw)
-            ip = doh_resolve(host, doh_ip, doh_host)
-            return orig(ip if ip else host, *a, **kw)
-        socket.getaddrinfo = patched
+        _doh_state["ip"] = doh_ip
+        _doh_state["host"] = doh_host
+        if not getattr(socket.getaddrinfo, "_rssreader_doh", False):
+            original = socket.getaddrinfo
+
+            def patched(host, *a, **kw):
+                if _is_ip(host):
+                    return original(host, *a, **kw)
+                ip = doh_resolve(host, _doh_state["ip"], _doh_state["host"])
+                return original(ip if ip else host, *a, **kw)
+
+            patched._rssreader_doh = True
+            socket.getaddrinfo = patched
     LOG.info(f"DoH active: {doh_host} ({doh_ip})")
 
 # ---------------------------------------------------------------------------
@@ -173,6 +230,7 @@ class PlainDNSScanner:
 
     def scan_ip(self, ip: str, timeout=3) -> dict:
         result = {"ip": ip, "working": False, "latency_ms": None}
+        sock = None
         try:
             t0 = time.monotonic()
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -182,12 +240,19 @@ class PlainDNSScanner:
                      b"\x06google\x03com\x00\x00\x01\x00\x01")
             sock.sendto(query, (ip, 53))
             data, _ = sock.recvfrom(512)
-            sock.close()
             if len(data) > 12:
                 result["working"] = True
                 result["latency_ms"] = round((time.monotonic() - t0) * 1000)
         except Exception:
             pass
+        finally:
+            # A timed-out or unreachable server previously leaked one socket per
+            # probe; scanning 100 addresses could exhaust the descriptor limit.
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
         return result
 
     def scan_list(self, ips: list, progress_cb=None, max_workers=100) -> list:
@@ -245,7 +310,7 @@ class InternetMonitor:
         pct = round((ok / len(self.PING_HOSTS)) * 100)
         ms  = round(sum(latencies)/len(latencies)) if latencies else None
         if pct >= 80:
-            label, color = f"Good ({ms}ms)" if ms else "Good", "#43A047"
+            label, color = (f"Good ({ms}ms)" if ms is not None else "Good"), "#43A047"
         elif pct >= 40:
             label, color = f"Fair ({pct}%)", "#FB8C00"
         else:
@@ -259,8 +324,31 @@ class InternetMonitor:
 # ---------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------
+def _parse_timestamp(value):
+    """Convert RFC 822 or ISO 8601 text into a UTC epoch second, or None."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    moment = None
+    try:
+        moment = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        moment = None
+    if moment is None:
+        try:
+            moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    try:
+        return int(moment.timestamp())
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 class Store:
-    SCHEMA_VERSION = 3
+    SCHEMA_VERSION = 4
 
     def __init__(self, db_file="rss_reader.db"):
         self.db_file = db_file
@@ -274,6 +362,7 @@ class Store:
                 title       TEXT,
                 link        TEXT,
                 published   TEXT,
+                published_ts INTEGER,
                 summary     TEXT,
                 image_url   TEXT,
                 video_url   TEXT,
@@ -316,9 +405,36 @@ class Store:
                 self.conn.commit()
             except sqlite3.OperationalError:
                 pass
+        try:
+            self.conn.execute("ALTER TABLE items ADD COLUMN published_ts INTEGER")
+            self.conn.commit()
+        except sqlite3.OperationalError:
+            pass
+        self._backfill_published_timestamps()
         self.conn.execute(f"PRAGMA user_version = {self.SCHEMA_VERSION}")
         self.conn.commit()
         LOG.info(f"DB opened: {db_file}")
+
+    def _backfill_published_timestamps(self):
+        """Normalize stored publication dates so sorting works across formats.
+
+        Feeds publish RFC 822 and ISO 8601 dates. Comparing those strings
+        directly always put ISO rows first regardless of the real date, so the
+        numeric timestamp is derived once for databases created before v1.1.1.
+        """
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT id, published FROM items "
+                "WHERE published_ts IS NULL AND published IS NOT NULL AND published<>''"
+            ).fetchall()
+            for item_id, published in rows:
+                timestamp = _parse_timestamp(published)
+                if timestamp is not None:
+                    self.conn.execute(
+                        "UPDATE items SET published_ts=? WHERE id=?", (timestamp, item_id))
+            if rows:
+                self.conn.commit()
+                LOG.info(f"Normalized publication dates for {len(rows)} stored items")
 
     def _backup_database(self):
         """Keep a small rolling backup before opening/migrating a database."""
@@ -361,26 +477,45 @@ class Store:
             fallback = "|".join(str(item.get(field) or "") for field in ("title", "published", "summary"))
             source_id = hashlib.sha256(fallback.encode("utf-8")).hexdigest()
         item_id = self._item_key(feed_url, source_id)
+        values = {
+            "id": item_id,
+            "feed": feed_url,
+            "title": item.get("title") or "",
+            "link": item.get("link") or "",
+            "published": item.get("published") or "",
+            "published_ts": _parse_timestamp(item.get("published") or ""),
+            "summary": item.get("summary") or "",
+            "image_url": item.get("image_url") or "",
+            "video_url": item.get("video_url") or "",
+            "video_type": item.get("video_type") or "",
+        }
         with self._lock:
             # Upgrade legacy unscoped records as soon as their own feed is
             # refreshed, preserving read/bookmark state during the migration.
             legacy = self.conn.execute("SELECT feed FROM items WHERE id=?", (source_id,)).fetchone()
             if legacy and legacy[0] == feed_url:
-                self.conn.execute("UPDATE OR IGNORE items SET id=? WHERE id=?", (item_id, source_id))
+                moved = self.conn.execute(
+                    "UPDATE OR IGNORE items SET id=? WHERE id=?", (item_id, source_id))
+                if moved.rowcount == 0:
+                    # The scoped row already exists, so the legacy duplicate is
+                    # redundant and would otherwise stay visible forever.
+                    self.conn.execute(
+                        "DELETE FROM items WHERE id=? AND feed=?", (source_id, feed_url))
             is_new = self.conn.execute("SELECT 1 FROM items WHERE id=?", (item_id,)).fetchone() is None
             self.conn.execute("""
                 INSERT INTO items
-                    (id,feed,title,link,published,summary,image_url,video_url,video_type,seen,click_count,bookmarked)
-                VALUES (:id,:feed,:title,:link,:published,:summary,:image_url,:video_url,:video_type,0,0,0)
+                    (id,feed,title,link,published,published_ts,summary,image_url,video_url,video_type,seen,click_count,bookmarked)
+                VALUES (:id,:feed,:title,:link,:published,:published_ts,:summary,:image_url,:video_url,:video_type,0,0,0)
                 ON CONFLICT(id) DO UPDATE SET
                     title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE items.title END,
                     link=CASE WHEN excluded.link<>'' THEN excluded.link ELSE items.link END,
                     published=CASE WHEN excluded.published<>'' THEN excluded.published ELSE items.published END,
+                    published_ts=COALESCE(excluded.published_ts, items.published_ts),
                     summary=CASE WHEN excluded.summary<>'' THEN excluded.summary ELSE items.summary END,
                     image_url=CASE WHEN excluded.image_url<>'' THEN excluded.image_url ELSE items.image_url END,
                     video_url=CASE WHEN excluded.video_url<>'' THEN excluded.video_url ELSE items.video_url END,
                     video_type=CASE WHEN excluded.video_type<>'' THEN excluded.video_type ELSE items.video_type END
-            """, {**item, "id": item_id, "feed": feed_url})
+            """, values)
             self.conn.commit()
         return is_new
 
@@ -415,10 +550,12 @@ class Store:
             return [dict(zip(cols, r)) for r in cur.fetchall()]
 
     def get_items(self, feed_url=None, sort="newest") -> list:
+        # Order by the normalized epoch value, never by the raw text: feeds mix
+        # RFC 822 and ISO 8601 dates, and string comparison mis-sorted them.
         orders = {
-            "newest": "published DESC, rowid DESC",
-            "oldest": "published ASC, rowid ASC",
-            "popularity": "click_count DESC, published DESC, rowid DESC",
+            "newest": "published_ts IS NULL, published_ts DESC, rowid DESC",
+            "oldest": "published_ts IS NULL, published_ts ASC, rowid ASC",
+            "popularity": "click_count DESC, published_ts IS NULL, published_ts DESC, rowid DESC",
         }
         order = orders.get(sort, orders["newest"])
         with self._lock:
@@ -447,8 +584,8 @@ class Store:
         query = (query or "").strip().casefold()
         items = self.get_items(feed_url, sort)
         return [item for item in items if
-                (not query or query in item.get("title", "").casefold()
-                 or query in item.get("summary", "").casefold())
+                (not query or query in (item.get("title") or "").casefold()
+                 or query in (item.get("summary") or "").casefold())
                 and (not unread_only or not item.get("seen"))
                 and (not bookmarked_only or item.get("bookmarked"))
                 and self._matches_date(item.get("published", ""), start_date, end_date)]
@@ -493,18 +630,26 @@ class Store:
                 (status, error[:500], datetime.now().isoformat(), url))
             self.conn.commit()
 
-    def add_feed(self, url, title="", category="عمومی"):
+    def add_feed(self, url, title="", category=None):
+        """Add a feed, or update its title without losing an existing category.
+
+        ``category=None`` means "keep the stored category". Importing an OPML
+        file without folders therefore no longer resets every feed back to the
+        default category.
+        """
         url = self.validate_feed_url(url)
-        category = (category or "عمومی").strip()
+        explicit_category = (category or "").strip()
+        stored_category = explicit_category or "عمومی"
         with self._lock:
             self.conn.execute("""
                 INSERT INTO feeds (url,title,category,pinned,added_at) VALUES (?,?,?,0,?)
                 ON CONFLICT(url) DO UPDATE SET
                     title=CASE WHEN excluded.title<>'' THEN excluded.title ELSE feeds.title END,
-                    category=CASE WHEN excluded.category<>'' THEN excluded.category ELSE feeds.category END
-            """, (url, title, category, datetime.now().isoformat()))
+                    category=CASE WHEN ?<>'' THEN ? ELSE feeds.category END
+            """, (url, title, stored_category, datetime.now().isoformat(),
+                  explicit_category, explicit_category))
             self.conn.commit()
-        LOG.info(f"Feed added: {url} ({category})")
+        LOG.info(f"Feed added: {url} ({stored_category})")
 
     def set_feed_category(self, url: str, category: str):
         with self._lock:
@@ -568,7 +713,7 @@ class Store:
             if not category and parent is not None:
                 category = parent.get("title") or parent.get("text") or "عمومی"
             try:
-                self.add_feed(url, outline.get("title") or outline.get("text") or "", category or "عمومی")
+                self.add_feed(url, outline.get("title") or outline.get("text") or "", category or None)
             except ValueError:
                 LOG.warning(f"Skipped invalid OPML URL: {url}")
                 continue
@@ -614,7 +759,7 @@ def fetch_reader_content(page_url: str, timeout=15) -> dict:
         raise RuntimeError("beautifulsoup4 is required for Reader Mode")
     try:
         response = httpx.get(page_url, timeout=timeout,
-                             headers={"User-Agent": "Mozilla/5.0 (compatible; RSSReaderPro/1.1.0)"},
+                             headers={"User-Agent": f"Mozilla/5.0 (compatible; RSSReaderPro/{APP_VERSION})"},
                              follow_redirects=True)
         response.raise_for_status()
         soup = BeautifulSoup(response.text, "html.parser")
@@ -663,16 +808,16 @@ def notify_new_items(feed_title: str, new_items: list):
 # ---------------------------------------------------------------------------
 def _detect_video_from_enclosures(entry):
     """Check video enclosures."""
-    for enc in getattr(entry, "enclosures", []):
-        url = enc.get("href") or enc.get("url", "")
-        if enc.get("type","").startswith("video/") or VIDEO_EXT.search(url):
+    for enc in getattr(entry, "enclosures", []) or []:
+        url = enc.get("href") or enc.get("url") or ""
+        if (enc.get("type") or "").startswith("video/") or VIDEO_EXT.search(url):
             return url, "direct"
     return "", ""
 
 def _detect_video_from_media_content(entry):
     """Check media:content entries."""
-    for m in getattr(entry, "media_content", []):
-        url = m.get("url","")
+    for m in getattr(entry, "media_content", []) or []:
+        url = m.get("url") or ""
         if m.get("medium") == "video" or VIDEO_EXT.search(url):
             return url, "direct"
     return "", ""
@@ -690,12 +835,16 @@ def _detect_video_from_link(link):
 
 def _detect_video_from_text(text):
     """Check text content for video URLs."""
-    for pat, vtype in [(YOUTUBE_RE,"youtube"),(VIMEO_RE,"vimeo"),(REDGIFS_RE,"redgifs")]:
+    # Every provider needs its own canonical base URL. Redgifs previously fell
+    # into the Vimeo branch and produced a link that could never be opened.
+    for pat, vtype, base in [
+        (YOUTUBE_RE, "youtube", "https://www.youtube.com/watch?v="),
+        (VIMEO_RE, "vimeo", "https://vimeo.com/"),
+        (REDGIFS_RE, "redgifs", "https://redgifs.com/watch/"),
+    ]:
         m = pat.search(text)
         if m:
-            base = "https://www.youtube.com/watch?v=" if vtype=="youtube" else "https://vimeo.com/"
-            id_  = m.group(1)
-            return f"{base}{id_}", vtype
+            return f"{base}{m.group(1)}", vtype
     ext = VIDEO_EXT.search(text)
     if ext:
         url_m = re.search(r'https?://\S+' + ext.group(1), text, re.I)
@@ -743,8 +892,8 @@ def extract_image_from_feed_entry(entry) -> str:
     for m in getattr(entry, "media_content", []):
         if m.get("medium") == "image" and m.get("url"): return m["url"]
         if m.get("url","").lower().endswith((".jpg",".jpeg",".png",".webp",".gif")): return m["url"]
-    for enc in getattr(entry, "enclosures", []):
-        if enc.get("type","").startswith("image/"): return enc.get("href") or enc.get("url","")
+    for enc in getattr(entry, "enclosures", []) or []:
+        if (enc.get("type") or "").startswith("image/"): return enc.get("href") or enc.get("url") or ""
     for field in ["summary","content"]:
         val = getattr(entry, field, None)
         text = " ".join(v.get("value","") for v in val) if isinstance(val,list) else (val or "")
@@ -774,13 +923,15 @@ def fetch_image_bytes(url, timeout=10) -> bytes:
     cache_path = Path(config.IMAGE_CACHE_DIR) / f"{cache_key}.bin"
     try:
         if cache_path.exists():
-            cache_path.touch()
+            # Windows commonly disables last-access timestamps, so freshness is
+            # tracked with the modification time instead of st_atime.
+            os.utime(cache_path, None)
             return cache_path.read_bytes()
         r = httpx.get(url, timeout=timeout, headers={"User-Agent":"Mozilla/5.0"}, follow_redirects=True)
         if r.status_code == 200 and "image" in r.headers.get("content-type", ""):
             data = r.content
             cache_path.write_bytes(data)
-            files = sorted(Path(config.IMAGE_CACHE_DIR).glob("*.bin"), key=lambda x: x.stat().st_atime)
+            files = sorted(Path(config.IMAGE_CACHE_DIR).glob("*.bin"), key=lambda x: x.stat().st_mtime)
             total = sum(f.stat().st_size for f in files)
             for old in files:
                 if total <= config.IMAGE_CACHE_MAX_BYTES: break
@@ -800,11 +951,15 @@ _CACHE_TIMEOUT = 300  # 5 minutes
 # ---------------------------------------------------------------------------
 # Feed fetch with caching
 # ---------------------------------------------------------------------------
-def fetch_feed_result(feed_url, timeout=20) -> dict:
-    """Fetch a feed and distinguish an empty result from a failed refresh."""
-    # Check cache first
+def fetch_feed_result(feed_url, timeout=20, use_cache=True) -> dict:
+    """Fetch a feed and distinguish an empty result from a failed refresh.
+
+    ``use_cache=False`` forces a network request. The refresh paths use it so a
+    manual refresh (or a short auto-refresh interval) cannot silently return a
+    five-minute-old response and report "no new items".
+    """
     cache_key = f"{feed_url}_{timeout}"
-    if cache_key in _feed_cache:
+    if use_cache and cache_key in _feed_cache:
         cached_data, timestamp = _feed_cache[cache_key]
         if time.time() - timestamp < _CACHE_TIMEOUT:
             LOG.debug(f"Cache hit for {feed_url}")
@@ -816,7 +971,7 @@ def fetch_feed_result(feed_url, timeout=20) -> dict:
     LOG.info(f"Fetching: {feed_url}")
     try:
         r = httpx.get(feed_url, timeout=timeout,
-                       headers={"User-Agent":"Mozilla/5.0 (compatible; RSSReader/1.0)"},
+                       headers={"User-Agent": f"Mozilla/5.0 (compatible; RSSReaderPro/{APP_VERSION})"},
                        follow_redirects=True)
         if r.status_code != 200:
             LOG.warning(f"Feed {feed_url} → {r.status_code}")

@@ -1,15 +1,15 @@
 # Version Information
 
-__version__ = "1.1.0"
-__release_date__ = "2026-11-05"
+__version__ = "1.1.1"
+__release_date__ = "2026-11-30"
 __status__ = "Stable"
-__build__ = "20261105"
+__build__ = "20261130"
 
 # Supported Platforms
 SUPPORTED_PLATFORMS = ["Windows", "Linux"]
 
 # Minimum Requirements
-MINIMUM_PYTHON = "3.8"
+MINIMUM_PYTHON = "3.10"
 MINIMUM_RAM = "2GB"
 RECOMMENDED_RAM = "4GB"
 

@@ -5,7 +5,18 @@ release-notes.py - Generate release notes from changelog
 
 import re
 import sys
-from datetime import datetime
+
+def _configure_console():
+    """Make the script safe on Windows consoles with legacy code pages.
+
+    The section icons and changelog text contain non-ASCII characters, and a
+    cp1252 console raised UnicodeEncodeError before anything was printed.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
 
 def extract_version_notes(changelog_path, version):
     """Extract release notes for a specific version from CHANGELOG.md"""
@@ -68,6 +79,7 @@ def generate_github_release_notes(version_notes):
     return '\n'.join(github_notes)
 
 if __name__ == "__main__":
+    _configure_console()
     if len(sys.argv) != 2:
         print("Usage: python release-notes.py <version>")
         print("Example: python release-notes.py 1.0.0")

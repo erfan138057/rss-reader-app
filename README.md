@@ -1,8 +1,8 @@
 <meta name="google-site-verification" content="jUdMhILMMS6nFdTtg00tQIXkAzidBCkM-dcPaSA-ZRo" />
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.1.0-blue?style=for-the-badge" alt="Version">
-  <img src="https://img.shields.io/badge/python-3.8+-green?style=for-the-badge" alt="Python">
+  <img src="https://img.shields.io/badge/version-1.1.1-blue?style=for-the-badge" alt="Version">
+  <img src="https://img.shields.io/badge/python-3.10+-green?style=for-the-badge" alt="Python">
   <img src="https://img.shields.io/badge/license-MIT-orange?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/github/stars/erfan138057/rss-reader-app?style=for-the-badge" alt="Stars">
   <img src="https://img.shields.io/github/downloads/erfan138057/rss-reader-app/total?style=for-the-badge" alt="Downloads">
@@ -16,7 +16,7 @@
 
 **Professional RSS Desktop App with DNS-over-HTTPS censorship bypass**
 
-> **v1.1.0 is here:** a clearer, safer and more dependable reading workflow with feed health, retry, diagnostics, automatic backups and a bounded image cache.
+> **v1.1.1 is here:** a correctness release. Refreshes now always hit the network, articles sort by their real publication date across RSS and Atom feeds, and untrusted feed content can no longer inject markup into the reader.
 
 <p align="center">
   <a href="https://github.com/erfan138057/rss-reader-app/releases/latest">
@@ -39,22 +39,23 @@
 
 | Feature | Description |
 |---------|-------------|
-| 🔐 DNS-over-HTTPS | Bypass internet filters with DoH |
-| 🔖 Bookmarks | Save articles with one click |
-| 🎬 Video Playback | Opens with each user's system-default player; optional internal VLC mode for compatible direct videos |
-| 🎨 Dual UI | Reddit-style & Telegram-style views |
-| 🌙 Dark / Light | Switchable themes |
-| ⚡ Smart Cache | Fast performance with local caching |
+| 🔐 DNS-over-HTTPS | Bypass internet filters with DoH and a built-in server scanner |
+| 🔖 Bookmarks | Save articles with one click and export them as HTML or PDF |
+| 🎬 Video | Native Qt playback for direct media; other providers open in your system player or browser |
+| 🎨 Signal Midnight UI | Curated dark interface with story cards, timeline mode and a reading-pulse panel |
+| 🩺 Feed health | Per-feed status, error details and one-click retry |
+| ⚡ Smart Cache | In-memory feed cache plus a 64 MB bounded image cache |
 | 🛡️ Privacy First | 100% local — no data sent anywhere |
 | 🔍 Auto Detection | Automatic video & image extraction |
-| 🗂️ Feed Manager | Add, remove, pin feeds |
-| 📋 App Log | Built-in log viewer for debugging |
-| ⌨️ Keyboard shortcuts | `Space` scrolls, `B` bookmarks and `O` opens the active article |
-| 🔎 Advanced search | Filter by text, date, unread state and bookmarks |
+| 🗂️ Feed Manager | Add, remove, pin and categorize feeds |
+| 📋 Diagnostics | Built-in app log and a diagnostics panel for feed and cache state |
+| ⌨️ Keyboard shortcuts | `Space` scrolls, `B` bookmarks and `O` opens the active article; ignored while typing |
+| 🔎 Advanced search | Filter by text, date range, unread state and bookmarks |
 | 🗂️ Feed categories | Group feeds such as News, Tech and Sports; see unread counts per feed |
 | 📖 Reader Mode | Clean, distraction-free article text from the source page |
 | ⇄ OPML & exports | Import/export feeds via OPML and export bookmarks as HTML or PDF |
-| 🔔 Reading controls | Optional new-item notifications, font-size slider and auto-scroll |
+| 🔔 Reading controls | Optional new-item notifications, font-size control and auto-scroll |
+| 💾 Automatic backups | Rolling SQLite backups taken before each migration |
 
 ---
 
@@ -85,7 +86,21 @@ pip install -r requirements.txt
 python qt_gui.py
 ```
 
-**Requirements:** Python 3.8+ · VLC Media Player (optional, for video)
+**Requirements:** Python 3.10+ · PySide6 6.11 · no VLC or other external media player needed
+
+### Run the Tests
+
+```bash
+python -m unittest -q test_core.py
+QT_QPA_PLATFORM=offscreen python -m unittest -q test_qt_gui.py
+```
+
+On Windows PowerShell, set the Qt platform before the second command:
+
+```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
+python -m unittest -q test_qt_gui.py
+```
 
 ---
 
@@ -93,15 +108,15 @@ python qt_gui.py
 
 - 🇮🇷 **Iranian users** — bypass DNS filtering out of the box
 - 🔒 **Privacy enthusiasts** — fully offline, zero telemetry
-- 📰 **News readers** — modern Signal Modular dashboard with visual story cards and a focused reading workspace
-- 🎬 **Video consumers** — YouTube playback built in
+- 📰 **News readers** — modern Signal Midnight dashboard with visual story cards and a focused reading workspace
+- 🎬 **Video consumers** — direct media plays in-app, other providers open with one click
 - 🐍 **Python developers** — clean modular codebase
 
 ---
 
 ## 🛠️ Built With
 
-- **Python 3.8+** — core language
+- **Python 3.10+** — core language
 - **PySide6 / Qt** — modern desktop GUI framework with custom cards, responsive layouts and a native Windows rendering pipeline
 - **SQLite** — local data storage
 - **httpx** — HTTP client with DoH support
@@ -157,7 +172,7 @@ MIT License — see [LICENSE](LICENSE) for details.
 
 **اپلیکیشن دسکتاپ مدیریت فید RSS با دور زدن فیلترینگ**
 
-> **نسخهٔ ۱.۱.۰ منتشر شد:** تجربهٔ خواندن شفاف‌تر و قابل‌اعتمادتر با وضعیت سلامت فید، تلاش مجدد، عیب‌یابی، پشتیبان‌گیری خودکار و کش محدود تصاویر.
+> **نسخهٔ ۱.۱.۱ منتشر شد:** نسخهٔ اصلاح خطا. به‌روزرسانی‌ها همیشه از شبکه دریافت می‌شوند، خبرها بر اساس تاریخ واقعی انتشار مرتب می‌شوند و محتوای فیدها دیگر نمی‌تواند HTML ناخواسته وارد پنجرهٔ مقاله کند.
 
 <p align="center">
   <a href="https://github.com/erfan138057/rss-reader-app/releases/latest">
@@ -182,20 +197,21 @@ MIT License — see [LICENSE](LICENSE) for details.
 |-------|-------|
 | 🔐 DNS-over-HTTPS | دور زدن فیلترینگ اینترنت |
 | 🔖 نشان‌گذاری | ذخیره مقالات با یک کلیک |
-| 🎬 پخش ویدیو | بازشدن با پلیر پیش‌فرض هر کاربر؛ VLC فقط برای پخش داخلی اختیاری است |
-| 🎨 دو رابط | نمای ردیت و تلگرام |
-| 🌙 دارک/لایت | تم تیره و روشن |
+| 🎬 پخش ویدیو | پخش داخلی رسانهٔ مستقیم با Qt؛ سایر سرویس‌دهنده‌ها با پلیر سیستم یا مرورگر باز می‌شوند |
+| 🎨 رابط Signal Midnight | کارت‌های خبری، نمای خط زمانی و پنل نبض مطالعه |
+| 🩺 سلامت فید | وضعیت هر فید، جزئیات خطا و تلاش مجدد یک‌کلیکی |
 | ⚡ کش هوشمند | سرعت بالا با ذخیره محلی |
 | 🛡️ حریم خصوصی | ۱۰۰٪ محلی، بدون ارسال داده |
 | 🔍 تشخیص خودکار | استخراج خودکار ویدیو و تصویر |
 | 🗂️ مدیریت فید | افزودن، حذف، پین کردن فیدها |
 | 📋 لاگ برنامه | مشاهده لاگ و خطاها |
-| ⌨️ میانبرهای صفحه‌کلید | `Space` برای پیمایش، `B` برای نشان‌گذاری و `O` برای بازکردن خبر فعال |
+| ⌨️ میانبرهای صفحه‌کلید | `Space` برای پیمایش، `B` برای نشان‌گذاری و `O` برای بازکردن خبر فعال؛ هنگام تایپ در جستجو غیرفعال هستند |
 | 🔎 جست‌وجوی پیشرفته | فیلتر متن، بازهٔ تاریخ، فقط نخوانده و فقط نشان‌گذاری‌شده |
 | 🗂️ دسته‌بندی فید | گروه‌بندی فیدها مانند اخبار، فناوری و ورزش؛ همراه با شمارندهٔ نخوانده |
 | 📖 حالت مطالعه | نمایش متن تمیز و بدون اجزای مزاحم از صفحهٔ اصلی خبر |
 | ⇄ OPML و خروجی | ورود/خروج فیدها با OPML و خروجی HTML یا PDF از نشان‌گذاری‌ها |
-| 🔔 کنترل خواندن | اعلان خبرهای تازه، لغزندهٔ اندازهٔ فونت و پیمایش خودکار |
+| 🔔 کنترل خواندن | اعلان خبرهای تازه، تنظیم اندازهٔ فونت و پیمایش خودکار |
+| 💾 پشتیبان خودکار | پشتیبان‌های چرخشی SQLite پیش از هر مهاجرت پایگاه داده |
 
 ---
 
@@ -226,7 +242,7 @@ pip install -r requirements.txt
 python qt_gui.py
 ```
 
-**پیش‌نیازها:** Python 3.8+ · VLC (اختیاری، برای پخش ویدیو)
+**پیش‌نیازها:** Python 3.10+ · PySide6 6.11 · بدون نیاز به VLC یا پلیر خارجی
 
 ---
 

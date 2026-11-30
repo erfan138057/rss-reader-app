@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-11-30
+
+### Added
+- Regression tests for mixed date formats, feed categories, cache bypass, feed markup, image loading, settings presets and worker callbacks.
+
+### Changed
+- Explicit and scheduled refreshes bypass the five-minute in-memory feed cache, so new articles appear when a refresh is requested.
+- Publication dates are stored as a numeric timestamp (schema v4) for correct newest/oldest ordering across RSS and Atom feeds.
+- The Windows release workflow builds on Python 3.12, matching the tested CI configuration.
+- Documented the real runtime requirement (Python 3.10+) and the current Signal Midnight interface.
+
+### Fixed
+- Redgifs links found inside article text were rewritten to a Vimeo URL and could not be played.
+- Feed summaries were injected into the article window as raw HTML, allowing feeds to add markup and load remote images.
+- The "Load images" setting was ignored because cards were built before being attached to the window.
+- Importing OPML without folders reset every existing feed category to the default.
+- Items with a missing title or summary crashed advanced search.
+- Article lists sorted by raw date text, so ISO-dated feeds always outranked RFC 822 feeds.
+- The advanced filter dialog applied a hidden 2000–today range and hid undated articles.
+- Refresh intervals, font sizes or scroll speeds outside the presets left combo boxes empty and failed on save.
+- Reader Mode and the DNS scanner raised in their worker thread when closed before the request finished.
+- The native video dialog ignored the configured external player path.
+- DNS probe sockets leaked whenever a server timed out.
+- Repeated DoH activation stacked resolver wrappers.
+- The legacy Tkinter window froze while a single feed refreshed.
+- PDF bookmark exports were saved as `.html` when the file name had no extension.
+- Console logging no longer raises `UnicodeEncodeError` for Persian feed titles on legacy Windows code pages.
+- `release-notes.py` no longer crashes on Windows consoles that cannot print emoji.
+
 ## [1.1.0] - 2026-11-05
 
 ### Added
