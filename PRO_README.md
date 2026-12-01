@@ -2,10 +2,12 @@
 
 A comprehensive Python desktop application for managing RSS feeds with privacy, feed-health and media features.
 
-![Version](https://img.shields.io/badge/version-1.1.1-blue)
+![Version](https://img.shields.io/badge/version-1.2.0-blue)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2C%20Linux-lightgrey)
+
+![RSS Reader Pro main window](docs/app-screenshot.png)
 
 ## ✨ Key Features
 

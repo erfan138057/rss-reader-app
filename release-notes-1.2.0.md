@@ -2,6 +2,8 @@
 
 RSS Reader Pro v1.2.0 makes new releases visible inside the app. When a newer version is published on GitHub, the running app shows a dismissible banner with a direct link to the release page, so you no longer need to check the repository manually.
 
+![RSS Reader Pro main window](https://raw.githubusercontent.com/erfan138057/rss-reader-app/main/docs/app-screenshot.png)
+
 ## What is new
 
 - **In-app update banner:** a newer release is announced at the top of the main window. "View release" opens the GitHub release page in your browser.

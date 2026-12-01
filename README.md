@@ -1,7 +1,7 @@
 <meta name="google-site-verification" content="jUdMhILMMS6nFdTtg00tQIXkAzidBCkM-dcPaSA-ZRo" />
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.1.1-blue?style=for-the-badge" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.2.0-blue?style=for-the-badge" alt="Version">
   <img src="https://img.shields.io/badge/python-3.10+-green?style=for-the-badge" alt="Python">
   <img src="https://img.shields.io/badge/license-MIT-orange?style=for-the-badge" alt="License">
   <img src="https://img.shields.io/github/stars/erfan138057/rss-reader-app?style=for-the-badge" alt="Stars">
@@ -32,6 +32,12 @@
     <img src="https://img.shields.io/badge/🐛_Issues-red?style=for-the-badge&logo=github" alt="Issues">
   </a>
 </p>
+
+<p align="center">
+  <img src="docs/app-screenshot.png" alt="RSS Reader Pro main window with the Signal Midnight interface, categorized feeds, story cards and reading-pulse panel" width="100%">
+</p>
+
+<p align="center"><em>The Signal Midnight dashboard: categorized feeds, visual story cards and the reading-pulse panel.</em></p>
 
 ---
 
@@ -189,6 +195,12 @@ MIT License — see [LICENSE](LICENSE) for details.
     <img src="https://img.shields.io/badge/🐛_گزارش_باگ-red?style=for-the-badge&logo=github" alt="باگ">
   </a>
 </p>
+
+<p align="center">
+  <img src="docs/app-screenshot.png" alt="پنجرهٔ اصلی آر‌اس‌اس‌خوان حرفه‌ای با رابط Signal Midnight" width="100%">
+</p>
+
+<p align="center"><em>داشبورد Signal Midnight: فیدهای دسته‌بندی‌شده، کارت‌های خبری و پنل نبض مطالعه.</em></p>
 
 ---
 
